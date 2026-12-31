@@ -1,0 +1,102 @@
+/* --k: сколько обычных пикселей в одном крупном. На первом экране его считает script.js, ниже он равен --u. */
+@font-face { font-family: KT; src: url(fonts/kent-text.woff); font-display: swap }
+@font-face { font-family: KD; src: url(fonts/kent-display.woff); font-display: swap }
+:root { color-scheme: dark; --k: 3px; --u: 3px; --ink: #14161f; --panel: #1d2030; --lift: #2a2e42; --tx: #f3ead7; --copper: #e0734d; --brass: #f5c542; --dark: #2b0f08; --pad: 48px }
+* { box-sizing: border-box; margin: 0; padding: 0; min-width: 0 }
+body { background: var(--ink); color: var(--tx); font: calc(8 * var(--u))/calc(11 * var(--u)) KT, monospace; overflow-x: clip; -webkit-font-smoothing: none }
+img, canvas { display: block; image-rendering: pixelated }
+h1, h2, .get, dd, #pname { font-family: KD, sans-serif; font-weight: 400; text-transform: uppercase }
+h2 { font-size: calc(24 * var(--u)); line-height: calc(21 * var(--u)); text-wrap: balance }
+h2 span { white-space: nowrap }
+h3 { font: inherit; color: var(--brass) }
+:focus-visible { outline: 3px solid var(--brass); outline-offset: 4px }
+button { font: inherit; color: inherit; background: none; border: 0; text-align: left; cursor: pointer }
+
+/* ---------- первый экран ---------- */
+#hero { position: relative; height: 100svh; min-height: 520px; overflow: hidden; background: #1a86de }
+#hero canvas { position: absolute; left: 0; top: 0 }
+#fx { pointer-events: none }
+.title { position: absolute; left: calc(16 * var(--k)); top: calc(22 * var(--k)); right: calc(16 * var(--k)) }
+.dusk h1 { color: #33123f }
+h1 { font-size: calc(36 * var(--k)); line-height: calc(30 * var(--k)); white-space: nowrap }
+.title p { font-size: calc(8 * var(--k)); line-height: calc(11 * var(--k)); width: max-content; max-width: min(calc(216 * var(--k)), 100%); margin-top: calc(6 * var(--k)); background: #14161f; padding: calc(4 * var(--k)) calc(6 * var(--k)) calc(3 * var(--k)) }
+
+/* ---------- кнопка и стрелки ---------- */
+.mac { position: absolute; right: calc(16 * var(--k)); top: calc(25 * var(--k)); background: var(--ink); color: var(--tx); text-decoration: none; padding: calc(5 * var(--k)) calc(8 * var(--k)) calc(4 * var(--k)); font-size: calc(8 * var(--k)); line-height: calc(9 * var(--k)); white-space: nowrap; z-index: 2; transition: background .15s }
+.mac:hover { background: #333850 }
+.aim { position: absolute; left: 50%; top: 56%; width: 0; height: 0 }
+#hero .aim { top: var(--ay, 56%) }
+.get { position: absolute; left: calc(-74 * var(--k)); top: calc(-15 * var(--k)); width: calc(148 * var(--k)); height: calc(30 * var(--k)); background: url(img/button.webp) 0 0/100% 100%; image-rendering: pixelated; color: var(--dark); text-decoration: none; font-size: calc(12 * var(--k)); line-height: calc(26 * var(--k)); text-align: center; white-space: nowrap; z-index: 2; transition: filter .15s }
+.get:hover { filter: brightness(1.14) }
+.get:active { transform: translateY(calc(2 * var(--k))) }
+.note { position: absolute; left: 0; top: calc(21 * var(--k)); transform: translateX(-50%); width: max-content; max-width: min(calc(200 * var(--k)), 92vw); background: #14161f; padding: calc(3 * var(--k)) calc(6 * var(--k)) calc(2 * var(--k)); font-size: calc(8 * var(--k)); line-height: calc(10 * var(--k)); text-align: center; z-index: 2 }
+.arrow { position: absolute; pointer-events: none; z-index: 1; --dx: 0; --dy: 0; animation: nudge 1.4s cubic-bezier(.45, 0, .55, 1) infinite alternate }
+.arrow canvas { position: absolute; transform: translate(-50%, -50%) }
+@keyframes nudge { to { transform: translate(calc(var(--dx) * var(--m, 1) * var(--k)), calc(var(--dy) * var(--m, 1) * var(--k))) } }
+.a-left { left: calc(-104 * var(--k)); --dx: 8 }
+.a-right { left: calc(104 * var(--k)); --dx: -8 }
+.a-top { top: calc(-42 * var(--k)); --dy: 8 }
+
+/* ---------- экраны лаунчера ---------- */
+#steps { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: center; padding: 140px 0 140px var(--pad); overflow: hidden }
+ol { list-style: none; margin-top: 40px; display: grid; gap: 8px }
+#steps button { display: block; width: 100%; padding: 18px 22px 14px; margin-left: -22px; transition: background .2s }
+#steps button:hover { background: var(--panel) }
+#steps button[aria-pressed=true] { background: var(--lift) }
+#steps b { display: block; font-weight: 400; color: var(--brass) }
+.window { position: relative; aspect-ratio: 512/330; overflow: hidden }
+.window img { position: absolute; top: 0; left: 0; height: 100%; width: auto; opacity: 0; transition: opacity .35s }
+.window img.on { opacity: 1 }
+.window img:last-child { left: auto; right: 0 }
+
+/* ---------- обновления ---------- */
+#update { background: var(--copper); color: var(--dark); display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr) }
+#update .words { padding: 120px 56px 100px var(--pad) }
+#update p { margin-top: 24px; max-width: 34em }
+#update img { width: 100%; height: 100%; object-fit: cover; object-position: 60% 50% }
+dl { display: flex; flex-wrap: wrap; gap: 24px 64px; margin-top: 56px }
+dl div { display: flex; flex-direction: column-reverse }
+dd { font-size: calc(36 * var(--u)); line-height: calc(33 * var(--u)) }
+
+/* ---------- вопросы ---------- */
+#faq { padding: 140px var(--pad) }
+.qa { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px 72px; margin-top: 56px }
+.qa p { margin-top: 8px }
+
+/* ---------- конец ---------- */
+#end { position: relative; height: max(100svh, 700px); overflow: hidden; background: #0d1030 }
+#end .back { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 50% 50% }
+#end h2 { position: absolute; left: var(--pad); right: var(--pad); top: 56px; font-size: calc(36 * var(--u)); line-height: calc(31 * var(--u)) }
+#end .aim { top: 66% }
+footer { padding: 40px var(--pad) }
+
+/* появление при прокрутке: только если скрипт жив */
+.js .rise { opacity: 0; transform: translateY(24px); transition: opacity .6s, transform .6s cubic-bezier(.2, .7, .2, 1) }
+.js .rise.in { opacity: 1; transform: none }
+
+@media (max-width: 1199px) {
+  :root { --u: 2px; --pad: 32px }
+}
+@media (max-width: 800px) {
+  :root { --pad: 16px }
+  .title { left: calc(8 * var(--k)); right: calc(8 * var(--k)); top: calc(18 * var(--k)) }
+  h1 { font-size: calc(24 * var(--k)); line-height: calc(20 * var(--k)) }
+  #steps, #update { grid-template-columns: minmax(0, 1fr) }
+  #steps { padding: 88px var(--pad); gap: 40px }
+  #steps button { margin-left: 0; padding: 14px 16px 10px }
+  .window { margin: 0 calc(-1 * var(--pad)); aspect-ratio: 270/200 }
+  .window img { left: 50%; transform: translateX(-50%) }
+  .window img:last-child { transform: none }
+  #update .words { padding: 88px var(--pad) 56px }
+  #update img { aspect-ratio: 4/3 }
+  dl { gap: 20px 40px }
+  #faq { padding: 88px var(--pad) }
+  .qa { grid-template-columns: minmax(0, 1fr); gap: 32px; margin-top: 36px }
+  #end h2 { font-size: calc(24 * var(--u)); line-height: calc(21 * var(--u)) }
+}
+/* узко: маленькая кнопка встаёт под название, боковым стрелкам места нет */
+.tall .mac { right: auto; left: calc(8 * var(--k)); top: calc(66 * var(--k)) }
+.tall .a-left { left: calc(-44 * var(--k)); top: calc(-42 * var(--k)); --dx: 0; --dy: 8 }
+.tall .a-right { left: calc(44 * var(--k)); top: calc(-42 * var(--k)); --dx: 0; --dy: 8 }
+
+@media (prefers-reduced-motion: reduce) { .arrow { --m: .45; animation-duration: 2.4s } .js .rise, .window img { transition: none } .js .rise { opacity: 1; transform: none } }
