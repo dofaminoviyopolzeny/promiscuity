@@ -1,0 +1,52 @@
+// Полёт на элитрах, пока грузится игра. Маршрут и сетка столкновений посчитаны заранее из вашего мира.
+use crate::{core::util::{arr, nu}, math::*, scene::*, world::gunzip};
+pub enum Ev { Ring(usize), Bump(V3), Boost }
+#[derive(Default, Clone, Copy)] pub struct Inp { pub x: f32, pub y: f32, pub idle: f32, pub boost: bool }
+struct Ring { p: V3, yaw: f32, got: f32 }
+pub struct Flight { pub on: bool, pub p: V3, pub yaw: f32, pub pitch: f32, pub v: f32, roll: f32, rate: f32, t: f32, pub n: usize, boost: f32, bump: f32, trail: f32, base: Option<f32>, cam: Pose, u: usize, auto: bool, pub tour: Vec<V3>, rings: Vec<Ring>, dim: [i32; 3], o: V3, bits: Vec<u8>, pub ev: Vec<Ev> }
+fn sign(v: f32) -> f32 { if v > 0.0 { 1.0 } else if v < 0.0 { -1.0 } else { 0.0 } }
+impl Flight {
+    pub fn load() -> Option<Flight> {
+        let j: serde_json::Value = serde_json::from_slice(include_bytes!("../data/fly.json")).ok()?; let v3 = |v: &serde_json::Value| -> V3 { std::array::from_fn(|i| v[i].as_f64().unwrap_or(0.0) as f32) }; let d = v3(&j["dim"]);
+        let mut f = Flight { on: false, p: [0.0; 3], yaw: 0.0, pitch: 0.0, v: 0.0, roll: 0.0, rate: 0.0, t: 0.0, n: 0, boost: 0.0, bump: 0.0, trail: 0.0, base: None, cam: Pose::default(), u: 0, auto: false, tour: arr(&j, "tour").iter().map(v3).collect(), rings: vec![], dim: d.map(|v| v as i32), o: v3(&j["o"]), bits: gunzip(include_bytes!("../data/solid.bin"))?, ev: vec![] };
+        if f.tour.is_empty() || nu(&j, "cell") != 2.0 { return None; } let n = f.tour.len(); let mut seed = 5u64; let mut r = move || { seed = seed * 16807 % 2147483647; (seed as f64 / 2147483647.0) as f32 };
+        // кольца чуть в стороне от автопилота: мимо пролетит, а поймать надо самому
+        for k in arr(&j, "rings").iter().skip(1).filter_map(|k| k.as_u64()) { let (a, q) = (f.tour[k as usize % n], f.tour[(k as usize + 2) % n]); let yaw = (q[0] - a[0]).atan2(q[2] - a[2]) / RAD; let (sx, sz) = ((yaw * RAD).cos(), -(yaw * RAD).sin());
+            for _ in 0..24 { let (u, l) = (r() * 6.283, 7.5 + r() * 5.0); let p = [a[0] + sx * u.cos() * l, a[1] + u.sin() * l * 0.7, a[2] + sz * u.cos() * l]; let ok = p[1] > SEA + 6.0 && (0..11).all(|i| { let w = i as f32 * 0.6; [0.0, 4.0].iter().all(|g| !f.solid([p[0] + sx * w.cos() * 5.5 + (yaw * RAD).sin() * g, p[1] + w.sin() * 5.5, p[2] + sz * w.cos() * 5.5 + (yaw * RAD).cos() * g])) }); if ok { f.rings.push(Ring { p, yaw, got: 0.0 }); break; } } }
+        Some(f)
+    }
+    pub fn solid(&self, p: V3) -> bool { let [h, d, w] = self.dim; let g = |i: usize| ((p[i] - self.o[i]) / 2.0).floor() as i32; let (q, i, k) = (g(0), g(1), g(2)); if p[1] < SEA + 0.6 { return true; } if i >= h || i < 0 || k < 0 || q < 0 || k >= d || q >= w { return false; } let n = ((i * d + k) * w + q) as usize; self.bits.get(n >> 3).is_some_and(|b| b >> (7 - (n & 7)) & 1 > 0) }
+    pub fn start(&mut self, s: &mut Scene, p: V3, yaw: f32, look: Body, cam: Pose, base: f32) {
+        self.on = true; self.p = p; self.yaw = yaw; self.pitch = -10.0; self.v = 15.0; self.roll = 0.0; self.rate = 0.0; self.t = 0.0; self.n = 0; self.boost = 0.0; self.bump = 0.0; self.trail = 0.0; self.base = Some(base); self.cam = Pose { roll: 0.0, ..cam }; self.u = self.near(p, None); for r in &mut self.rings { r.got = 0.0; } self.ev.clear();
+        let mut f = Person::new("", look); f.p = p; f.rot = yaw * RAD; f.prone = true; f.still = true; s.flyer = Some(f);
+    }
+    fn near(&self, p: V3, yaw: Option<f32>) -> usize { let mut b = (1e9, 0); for (i, q) in self.tour.iter().enumerate() { let d = sub(*q, p); let k = yaw.map_or(1.0, |y| if wrap(d[0].atan2(d[2]) / RAD - y).abs() > 70.0 { 2.5 } else { 1.0 }); let l = len(d) * k; if l < b.0 { b = (l, i); } } b.1 }
+    pub fn stop(&mut self, s: &mut Scene) { self.on = false; s.flyer = None; s.extra.clear(); }
+    pub fn tick(&mut self, s: &mut Scene, dt: f32, inp: Inp) {
+        if !self.on || dt <= 0.0 { return; } self.t += dt; let n = self.tour.len(); let mut p = self.p; let auto = inp.idle > 2.4; if auto && !self.auto { self.u = self.near(p, Some(self.yaw)); } self.auto = auto; for _ in 0..6 { if len(sub(self.tour[self.u], p)) < 15.0 { self.u = (self.u + 1) % n; } else { break; } }
+        let (mut rate, mut want) = if auto { let d = sub(self.tour[(self.u + 1) % n], p); (clamp(wrap(d[0].atan2(d[2]) / RAD - self.yaw) * 2.4, -110.0, 110.0), (d[1] / len(d).max(0.01)).asin() / RAD) } else { let c = |v: f32| sign(v) * (v.abs() - 0.07).max(0.0) / 0.93; (-c(inp.x) * 120.0, -c(inp.y) * 52.0 - 2.0) };
+        // за краем города ветер мягко разворачивает назад
+        let out = sat(((p[0].abs() - 262.0).max(0.0)).max((p[2].abs() - 326.0).max(0.0)) / 40.0); if out > 0.0 { rate = mix(rate, clamp(wrap((-p[0]).atan2(-p[2]) / RAD - self.yaw) * 2.0, -130.0, 130.0), out); } if p[1] > 165.0 { want = want.min(-8.0); }
+        self.rate += (rate - self.rate) * ease(5.0, dt); self.yaw += self.rate * dt; self.pitch += (want - self.pitch) * ease(if auto { 3.4 } else { 4.2 }, dt); self.roll += (self.rate * 0.5 - self.roll) * ease(5.0, dt);
+        if inp.boost && self.boost <= 0.0 { self.boost = 1.1; self.ev.push(Ev::Boost); } self.boost = (self.boost - dt).max(0.0); self.v += (-(self.pitch * RAD).sin() * 24.0 - (self.v - 27.0) * 0.42 + if self.boost > 0.0 { 46.0 } else { 0.0 }) * dt; self.v = clamp(self.v, 13.0, 66.0);
+        let d = dir_of(self.yaw, self.pitch); let st = self.v * dt; let mut hit = 0; for i in [1, 0, 2] { let mut q = p; q[i] += d[i] * st; let mut t = q; if i == 1 { if d[1] < 0.0 { t[1] -= 0.7; } } else { t[i] += sign(d[i]); } if self.solid(t) { hit |= 1 << i; } else { p[i] = q[i]; } }
+        self.bump -= dt; if hit > 0 { if hit & 2 > 0 && d[1] < 0.0 { self.pitch += (14.0 - self.pitch) * ease(9.0, dt); } if hit & 5 > 0 { let (l, r) = (dir_of(self.yaw + 50.0, 5.0), dir_of(self.yaw - 50.0, 5.0)); let t = |v: V3| self.solid([p[0] + v[0] * 7.0, p[1] + 1.0, p[2] + v[2] * 7.0]); let (a, b) = (t(l), t(r)); self.yaw += if a && !b { -1.0 } else if b && !a { 1.0 } else if self.rate >= 0.0 { 1.0 } else { -1.0 } * 190.0 * dt; self.pitch += (38.0 - self.pitch) * ease(7.0, dt); self.v = (self.v - 60.0 * dt).max(13.0); p[1] += 5.0 * dt; } if self.bump <= 0.0 { self.bump = 0.4; self.ev.push(Ev::Bump(p)); } }
+        for _ in 0..40 { if self.solid(p) { p[1] += 1.0; } else { break; } } self.p = p;
+        // камера за спиной, чуть отстаёт
+        let k = sat(self.t / 1.1); let mut back = 6.2; for b in [6.2, 4.6, 3.2] { back = b; let q = mad(p, d, -b); if !self.solid([q[0], q[1] + 2.6, q[2]]) { break; } } let mut e = mad(p, d, -back); e[1] += 2.6; let g = ease(mix(3.0, 13.0, k), dt); let c = &mut self.cam; for i in 0..3 { c.eye[i] += (e[i] - c.eye[i]) * g + d[i] * st * (1.0 - g) * k; }
+        c.yaw += wrap(self.yaw - c.yaw) * ease(mix(2.5, 6.5, k), dt); c.pitch += (self.pitch * 0.86 - 11.0 - c.pitch) * ease(5.0, dt); c.roll += (self.roll * 0.34 - c.roll) * ease(5.0, dt); c.fov += (70.0 + (self.v - 27.0) * 0.42 - c.fov) * ease(3.0, dt); s.free = Some(Pose { base: self.base, ..*c });
+        if let Some(f) = &mut s.flyer { f.p = p; f.wings = sat(self.t / 0.35); f.rot = self.yaw * RAD; f.pitch = self.pitch * RAD; f.roll = self.roll * RAD; }
+        // следы: брызги над водой, перья на скорости
+        self.trail += dt * if p[1] < SEA + 7.0 { 40.0 } else if self.v > 40.0 { 26.0 } else { 0.0 }; while self.trail > 1.0 { self.trail -= 1.0; let w = if rnd() < 0.5 { -1.15 } else { 1.15 }; let (x, z) = ((self.yaw * RAD).cos(), -(self.yaw * RAD).sin()); if p[1] < SEA + 7.0 { s.spawn(Part { p: [p[0] + x * w * 2.0 * rnd(), SEA + 0.3, p[2] + z * w * 2.0 * rnd()], v: [x * w * 3.0, 4.0 + rnd() * 5.0, z * w * 3.0], g: 16.0, life: 0.7, size: 0.22, col: [0.6, 0.8, 1.0], ..PART }); } else { s.spawn(Part { p: [p[0] + x * w, p[1] + 0.2, p[2] + z * w], life: 0.55, size: 0.11, col: [0.9, 0.95, 1.0], e: 0.3, ..PART }); } }
+        // кольца
+        s.extra.clear(); let mut ahead = vec![]; for (i, r) in self.rings.iter_mut().enumerate() { let v = sub(r.p, p); let l = len(v); let q = dir_of(r.yaw + 90.0, 0.0);
+            if r.got == 0.0 && l < 6.4 { r.got = self.t; self.n += 1; self.ev.push(Ev::Ring(self.n)); for i in 0..26 { let (sn, cs) = (i as f32 / 26.0 * 6.283).sin_cos(); s.spawn(Part { p: [r.p[0] + q[0] * cs * 4.4, r.p[1] + sn * 4.4, r.p[2] + q[2] * cs * 4.4], v: [q[0] * cs * 9.0 + d[0] * 14.0, sn * 9.0 + d[1] * 14.0, q[2] * cs * 9.0 + d[2] * 14.0], g: 6.0, life: 0.9, size: 0.5, col: [1.0, 0.72, 0.16], e: 0.9, ..PART }); } }
+            if r.got > 0.0 && self.t - r.got > 60.0 { r.got = 0.0; } let fw = v[0] * d[0] + v[2] * d[2]; if r.got == 0.0 && l < 300.0 && fw > -8.0 { ahead.push((l * if fw < l * 0.35 { 2.0 } else { 1.0 }, l, i)); } }
+        ahead.sort_by(|a, b| a.0.total_cmp(&b.0)); for (_, l, i) in ahead.into_iter().take(4) { let r = &self.rings[i]; let q = dir_of(r.yaw + 90.0, 0.0); let big = (l / 170.0).max(0.8); for i in 0..18 { let (sn, cs) = (i as f32 / 18.0 * 6.283 + self.t * 0.7).sin_cos(); s.extra.push(Extra { p: [r.p[0] + q[0] * cs * 4.6, r.p[1] + sn * 4.6, r.p[2] + q[2] * cs * 4.6], s: [big; 3], col: if i % 3 > 0 { [0.95, 0.5, 0.05] } else { [1.0, 0.74, 0.24] }, e: 0.16, rot: r.yaw * RAD }); } }
+    }
+}
+#[cfg(test)] mod t { use super::*;
+    // автопилот должен облететь город и ни разу не застрять в стене
+    #[test] fn autopilot_never_sticks() { let mut f = Flight::load().unwrap(); assert!(f.rings.len() > 5); let mut s = Scene::new(); let p = f.tour[0]; f.start(&mut s, p, 0.0, crate::ui::body("t", false), Pose { eye: p, fov: 70.0, ..Default::default() }, 0.0); let (mut last, mut far) = (p, 0.0); for i in 0..60 * 90 { f.tick(&mut s, 1.0 / 60.0, Inp { idle: 9.0, ..Default::default() }); s.parts.clear(); assert!(!f.solid(f.p) && f.p.iter().all(|v| v.is_finite()), "{:?}", f.p); if i % 180 == 179 { let l = len(sub(f.p, last)); assert!(l > 12.0, "застрял {:?}", f.p); far += l; last = f.p; } } assert!(far > 1200.0); }
+    #[test] fn wild_steering_is_safe() { let mut f = Flight::load().unwrap(); let mut s = Scene::new(); let p = f.tour[40]; f.start(&mut s, p, 0.0, crate::ui::body("t", false), Pose { eye: p, fov: 70.0, ..Default::default() }, 0.0); for i in 0..60 * 60 { let t = i as f32 / 60.0; f.tick(&mut s, 1.0 / 60.0, Inp { x: (t * 0.7).sin(), y: (t * 1.3).cos(), idle: 0.0, boost: i % 90 == 0 }); s.parts.clear(); assert!(f.p.iter().all(|v| v.is_finite()) && f.p[0].abs() < 340.0 && f.p[2].abs() < 400.0 && f.p[1] < 260.0, "{:?}", f.p); } }
+}

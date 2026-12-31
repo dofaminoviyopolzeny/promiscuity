@@ -1,0 +1,93 @@
+// GitHub: сборка целиком лежит в релизах. Релиз «files» хранит файлы под именами-хешами, а на каждый уровень
+// выходит свой релиз со списком файлов и лаунчером. Кенты смотрят в «последний», поэтому обновление появляется разом.
+use crate::core::{pack::Prog, util::*};
+use serde_json::{json, Value};
+use std::{collections::HashMap, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicUsize, Ordering::*}, Mutex}, time::Duration};
+pub const NAME: &str = "promiscuity";
+pub struct Hub { api: String, web: String, tok: String, pub repo: String }
+// on: GitHub уже показывает сайт. set: где включить руками
+#[derive(Default, Clone)] pub struct Site { pub url: String, pub on: bool, pub same: bool, pub set: String }
+const BRANCH: &str = "gh-pages";
+// адрес сайта по адресу списка файлов
+pub fn page(src: &str) -> Option<String> { let i = src.find("/releases/")?; let j = src[..i].rmatch_indices('/').nth(1)?.0; let (o, r) = src[j + 1..i].split_once('/')?; Some(if &src[..j] == "https://github.com" { format!("https://{}.github.io/{r}/", o.to_lowercase()) } else { test_base().filter(|b| b == &src[..j]).map(|b| format!("{b}/pages/{o}/{r}/"))? }) }
+pub struct Up { pub name: String, pub path: PathBuf, pub size: u64, pub title: String }
+fn key_file(home: &Path) -> PathBuf { home.join("github.bin") }
+pub fn has_key(home: &Path) -> bool { key_file(home).exists() }
+pub fn drop_key(home: &Path) { let _ = std::fs::remove_file(key_file(home)); }
+pub fn put_key(home: &Path, k: &str) -> Res<()> { save_key(&key_file(home), &seal(k.trim().as_bytes(), false).ok_or("Не вышло сохранить ключ")?) }
+pub fn repo_ok(r: &str) -> bool { r.split('/').count() == 2 && r.split('/').all(|s| !s.is_empty() && s != "." && s != ".." && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))) }
+// для проверок на своём компьютере: --hub http://127.0.0.1:порт. Наружу ключ уходит только на GitHub
+fn test_base() -> Option<String> { let u = std::env::args().skip_while(|a| a != "--hub").nth(1)?; u.starts_with("http://127.0.0.1:").then_some(u) }
+impl Hub {
+    pub fn open(home: &Path, repo: &str) -> Res<Hub> { let b = std::fs::read(key_file(home)).map_err(|_| "Нет ключа от GitHub. Открой panel.exe и нажми «Подключить»")?; let tok = String::from_utf8(seal(&b, true).ok_or("Ключ от GitHub не читается. Вставь его заново")?).unwrap_or_default(); Hub::with(tok, repo) }
+    pub fn with(tok: String, repo: &str) -> Res<Hub> { let tok = tok.trim().to_string(); if tok.len() < 20 || !tok.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return Err("Это не похоже на ключ от GitHub".into()); } let (api, web) = match test_base() { Some(b) => (b.clone(), b), None => ("https://api.github.com".into(), "https://github.com".into()) }; let mut h = Hub { api, web, tok, repo: repo.trim().to_string() }; if h.repo.is_empty() { let u = h.call("GET", "/user", None, &AtomicBool::new(false))?.1; h.repo = format!("{}/{NAME}", st(&u, "login")); } if !repo_ok(&h.repo) { return Err("Имя репозитория пишется так: ник/название".into()); } Ok(h) }
+    pub fn src(&self) -> String { format!("{}/{}/releases/latest/download/manifest.json", self.web, self.repo) }
+    pub fn base(&self) -> String { format!("{}/{}/releases/download/files/", self.web, self.repo) }
+    fn head(&self) -> Vec<(&'static str, String)> { vec![("Authorization", format!("Bearer {}", self.tok)), ("Accept", "application/vnd.github+json".into()), ("X-GitHub-Api-Version", "2022-11-28".into())] }
+    // GitHub просит не частить: ждём и пробуем снова
+    fn call(&self, m: &str, p: &str, body: Option<&Value>, stop: &AtomicBool) -> Res<(u32, Value)> {
+        let h = self.head(); let mut h: Vec<(&str, &str)> = h.iter().map(|x| (x.0, x.1.as_str())).collect(); h.push(("Content-Type", "application/json")); let b = body.map(|b| b.to_string().into_bytes()).unwrap_or_default(); let mut last = String::new();
+        for i in 0..5 { match ask(m, &format!("{}{p}", self.api), &h, &b) { Ok((401, _)) => return Err("GitHub не принял ключ. Сделай новый".into()), Ok((c, v)) if c < 500 && !slow(c, &v) => return Ok((c, v)), Ok((c, v)) => { last = why(c, &v); rest(if c < 500 { 20 * (i + 1) } else { 1 + i }, stop)?; } Err(e) => { last = e; rest(1 + i, stop)?; } } } Err(last)
+    }
+    fn want(&self, m: &str, p: &str, body: Option<&Value>, stop: &AtomicBool) -> Res<Value> { let (c, v) = self.call(m, p, body, stop)?; if (200..300).contains(&c) { Ok(v) } else { Err(why(c, &v)) } }
+    // репозиторий: создаём, если его ещё нет
+    pub fn ready(&self, stop: &AtomicBool) -> Res<()> {
+        let r = format!("/repos/{}", self.repo); let (c, v) = self.call("GET", &r, None, stop)?; if c == 200 { if v["private"].as_bool() == Some(true) { return Err("Репозиторий закрытый, кенты из него не скачают. Открой его или впиши другой".into()); } if self.call("GET", &format!("{r}/commits?per_page=1"), None, stop)?.0 != 409 { return Ok(()); } self.want("PUT", &format!("{r}/contents/README.md"), Some(&json!({ "message": "Начало", "content": "0KHQsdC+0YDQutCwIE1pbmVjcmFmdA==" })), stop)?; return Ok(()); }
+        if c != 404 { return Err(why(c, &v)); } let me = self.want("GET", "/user", None, stop)?; let (o, n) = self.repo.split_once('/').unwrap(); if !st(&me, "login").eq_ignore_ascii_case(o) { return Err(format!("Репозитория {} нет", self.repo)); } self.want("POST", "/user/repos", Some(&json!({ "name": n, "description": "Сборка Minecraft для своих", "private": false, "auto_init": true, "has_issues": false, "has_wiki": false, "has_projects": false })), stop)?; rest(2, stop)
+    }
+    // что выложено сейчас. None: ещё ничего
+    pub fn live(&self, stop: &AtomicBool) -> Res<Option<Vec<u8>>> { let (c, v) = self.call("GET", &format!("/repos/{}/releases/latest", self.repo), None, stop)?; if c == 404 { return Ok(None); } if c != 200 { return Err(why(c, &v)); } if !arr(&v, "assets").iter().any(|a| st(a, "name") == "manifest.json") { return Ok(None); } get(&self.src()).map(Some) }
+    fn assets(&self, id: i64, stop: &AtomicBool) -> Res<HashMap<String, (i64, u64, bool)>> { let mut m = HashMap::new(); for n in 1..=11 { let v = self.want("GET", &format!("/repos/{}/releases/{id}/assets?per_page=100&page={n}", self.repo), None, stop)?; let l = v.as_array().cloned().unwrap_or_default(); for a in &l { m.insert(st(a, "name").to_string(), (nu(a, "id") as i64, nu(a, "size") as u64, st(a, "state") == "uploaded")); } if l.len() < 100 { break; } } Ok(m) }
+    fn store(&self, stop: &AtomicBool) -> Res<Value> { let (c, v) = self.call("GET", &format!("/repos/{}/releases/tags/files", self.repo), None, stop)?; if c == 200 { return Ok(v); } if c != 404 { return Err(why(c, &v)); } self.want("POST", &format!("/repos/{}/releases", self.repo), Some(&json!({ "tag_name": "files", "name": "Файлы сборки", "body": "Склад файлов для лаунчера. Руками не трогать.", "prerelease": true, "make_latest": "false" })), stop) }
+    fn door(&self, r: &Value) -> Res<String> { let u = st(r, "upload_url").split('{').next().unwrap_or("").to_string(); if u.starts_with("https://uploads.github.com/") || (test_base().is_some() && u.starts_with(&self.api)) { Ok(u) } else { Err("GitHub дал странный адрес для файлов".into()) } }
+    fn send(&self, door: &str, id: i64, f: &Up, p: &Prog) -> Res<()> {
+        let mut last = String::new(); for i in 0..5 { if p.stop.load(Relaxed) { return Err("Остановлено".into()); } if i > 0 { match self.assets(id, &p.stop)?.get(&f.name) { Some(&(_, s, true)) if s == f.size => return Ok(()), Some(&(a, ..)) => { self.call("DELETE", &format!("/repos/{}/releases/assets/{a}", self.repo), None, &p.stop)?; } None => {} } }
+            let h = self.head(); let mut h: Vec<(&str, &str)> = h.iter().map(|x| (x.0, x.1.as_str())).collect(); h.push(("Content-Type", "application/octet-stream")); let done = std::cell::Cell::new(0i64); let r = put_file(&format!("{door}?name={}", enc(&f.name)), &h, &f.path, f.size, &p.stop, &|n| { done.set(done.get() + n); p.add(n); });
+            match r { Ok((c, v)) if c == 201 && st(&v, "state") == "uploaded" && nu(&v, "size") as u64 == f.size => return Ok(()), Ok((401, _)) => return Err("GitHub не принял ключ. Сделай новый".into()), Ok((c, v)) => { last = why(c, &v); p.add(-done.get()); rest(if slow(c, &v) { 30 * (i + 1) } else { 1 + i }, &p.stop)?; } Err(e) => { last = e; p.add(-done.get()); rest(1 + i, &p.stop)?; } } } Err(format!("{}: {last}", f.title))
+    }
+    // чего ещё нет на складе
+    pub fn lack(&self, all: Vec<Up>, stop: &AtomicBool) -> Res<Vec<Up>> { let (c, r) = self.call("GET", &format!("/repos/{}/releases/tags/files", self.repo), None, stop)?; if c == 404 { return Ok(all); } if c != 200 { return Err(why(c, &r)); } let have = self.assets(nu(&r, "id") as i64, stop)?; Ok(all.into_iter().filter(|f| !matches!(have.get(&f.name), Some(&(_, s, true)) if s == f.size)).collect()) }
+    // файлы: докладываем недостающее, уже лежащее не гоняем
+    pub fn fill(&self, all: Vec<Up>, p: &Prog) -> Res<(usize, u64)> {
+        let r = self.store(&p.stop)?; let (id, door) = (nu(&r, "id") as i64, self.door(&r)?); let have = self.assets(id, &p.stop)?; let mut todo = vec![]; for f in all { match have.get(&f.name) { Some(&(_, s, true)) if s == f.size => {} Some(&(a, ..)) => { self.call("DELETE", &format!("/repos/{}/releases/assets/{a}", self.repo), None, &p.stop)?; todo.push(f); } None => todo.push(f) } }
+        let sum = todo.iter().map(|f| f.size).sum(); p.begin(sum); let i = AtomicUsize::new(0); let bad: Mutex<Option<String>> = Mutex::new(None); std::thread::scope(|s| { for _ in 0..4.min(todo.len()) { s.spawn(|| loop { let Some(f) = todo.get(i.fetch_add(1, SeqCst)) else { break }; if p.stop.load(Relaxed) || bad.lock().unwrap().is_some() { break; } p.say(&f.title); match self.send(&door, id, f, p) { Ok(()) => { p.n.fetch_add(1, Relaxed); } Err(e) => { bad.lock().unwrap().get_or_insert(e); } } }); } }); if p.stop.load(Relaxed) { return Err("Остановлено".into()); } match bad.into_inner().unwrap() { Some(e) => Err(e), None => Ok((todo.len(), sum)) }
+    }
+    // новый уровень: черновик, в него список и лаунчер, и только потом показываем всем
+    pub fn level(&self, tag: &str, name: &str, text: &str, files: &[Up], p: &Prog) -> Res<()> {
+        let rs = format!("/repos/{}/releases", self.repo); for r in self.want("GET", &format!("{rs}?per_page=30"), None, &p.stop)?.as_array().into_iter().flatten() { if r["draft"].as_bool() == Some(true) && st(r, "tag_name").starts_with("level-") { self.call("DELETE", &format!("{rs}/{}", nu(r, "id") as i64), None, &p.stop)?; } }
+        let r = self.want("POST", &rs, Some(&json!({ "tag_name": tag, "name": name, "body": text, "draft": true })), &p.stop)?; let id = nu(&r, "id") as i64; let door = self.door(&r)?; let go = || -> Res<()> { for f in files { p.say(&f.title); self.send(&door, id, f, p)?; } self.want("PATCH", &format!("{rs}/{id}"), Some(&json!({ "draft": false, "prerelease": false, "make_latest": "true" })), &p.stop).map(|_| ()) }; let q = go(); if q.is_err() { let _ = self.call("DELETE", &format!("{rs}/{id}"), None, &AtomicBool::new(false)); } q
+    }
+    // Сайт лежит в отдельной ветке того же репозитория. Чужую ветку с таким именем не трогаем: свою узнаём по метке
+    pub fn site(&self, files: &[(String, Vec<u8>)], p: &Prog) -> Res<Site> {
+        const MARK: &str = ".promiscuity-site"; let g = format!("/repos/{}/git", self.repo); let stop = &p.stop; p.say("Сайт"); let mut all: Vec<(&str, &[u8])> = files.iter().map(|f| (f.0.as_str(), f.1.as_slice())).collect(); all.push((MARK, b"site of promiscuity launcher\n")); all.push((".nojekyll", b""));
+        let (c, v) = self.call("GET", &format!("{g}/ref/heads/{BRANCH}"), None, stop)?; let old = match c { 200 => Some(st(&v["object"], "sha").to_string()), 404 => None, _ => return Err(why(c, &v)) }; let mut have: HashMap<String, String> = HashMap::new();
+        if let Some(o) = &old { let k = self.want("GET", &format!("{g}/commits/{o}"), None, stop)?; let t = self.want("GET", &format!("{g}/trees/{}?recursive=1", st(&k["tree"], "sha")), None, stop)?; for e in arr(&t, "tree") { if st(e, "type") == "blob" { have.insert(st(e, "path").into(), st(e, "sha").into()); } } if !have.contains_key(MARK) { return Err(format!("В репозитории уже есть ветка {BRANCH}, и она не от лаунчера. Не трогаю её")); } }
+        let git = |b: &[u8]| { let mut x = format!("blob {}\0", b.len()).into_bytes(); x.extend_from_slice(b); sha1(&x) }; let list: Vec<(&str, &[u8], String)> = all.into_iter().map(|(n, b)| (n, b, git(b))).collect(); let same = have.len() == list.len() && list.iter().all(|(n, _, h)| have.get(*n) == Some(h));
+        if !same {
+            let known: std::collections::HashSet<&String> = have.values().collect(); for (n, b, h) in &list { if stop.load(Relaxed) { return Err("Остановлено".into()); } if known.contains(h) { continue; } let r = self.want("POST", &format!("{g}/blobs"), Some(&json!({ "content": crate::mac::b64(b), "encoding": "base64" })), stop)?; if st(&r, "sha") != h { return Err(format!("{n} дошёл до GitHub с ошибкой")); } }
+            let t = self.want("POST", &format!("{g}/trees"), Some(&json!({ "tree": list.iter().map(|(n, _, h)| json!({ "path": n, "mode": "100644", "type": "blob", "sha": h })).collect::<Vec<_>>() })), stop)?; let k = self.want("POST", &format!("{g}/commits"), Some(&json!({ "message": "Сайт лаунчера", "tree": st(&t, "sha"), "parents": old.iter().collect::<Vec<_>>() })), stop)?;
+            match &old { Some(_) => self.want("PATCH", &format!("{g}/refs/heads/{BRANCH}"), Some(&json!({ "sha": st(&k, "sha"), "force": false })), stop)?, None => self.want("POST", &format!("{g}/refs"), Some(&json!({ "ref": format!("refs/heads/{BRANCH}"), "sha": st(&k, "sha") })), stop)? };
+        }
+        // показ сайта включается один раз. Ключу с правом public_repo GitHub может в этом отказать: тогда включает хозяин
+        let pg = format!("/repos/{}/pages", self.repo); let mut on = false; for i in 0..3 { let (c, v) = self.call("GET", &pg, None, stop)?; if c == 200 { let b = st(&v["source"], "branch"); if !b.is_empty() && b != BRANCH { return Err(format!("На GitHub уже показывается другой сайт, из ветки {b}. Не трогаю его")); } on = true; break; } if i == 0 { let (c, _) = self.call("POST", &pg, Some(&json!({ "build_type": "legacy", "source": { "branch": BRANCH, "path": "/" } })), stop)?; if matches!(c, 201 | 409) { on = true; break; } } rest(1, stop)?; }
+        Ok(Site { url: page(&self.src()).unwrap_or_default(), on, same, set: format!("{}/{}/settings/pages", self.web, self.repo) })
+    }
+    // исходники в ветку main. Чужое не трогаем: там должны быть либо наши исходники, либо один README. true: уже лежит то же самое
+    pub fn source(&self, files: &[(String, Vec<u8>)], text: &str, p: &Prog) -> Res<bool> {
+        const MARK: &str = "panel/Cargo.toml"; let g = format!("/repos/{}/git", self.repo); let stop = &p.stop; let o = self.want("GET", &format!("{g}/ref/heads/main"), None, stop)?; let o = st(&o["object"], "sha").to_string(); let k = self.want("GET", &format!("{g}/commits/{o}"), None, stop)?; let t = self.want("GET", &format!("{g}/trees/{}?recursive=1", st(&k["tree"], "sha")), None, stop)?; let have: HashMap<String, String> = arr(&t, "tree").iter().filter(|e| st(e, "type") == "blob").map(|e| (st(e, "path").into(), st(e, "sha").into())).collect();
+        if !have.contains_key(MARK) && have.keys().any(|k| k != "README.md") { return Err("В ветке main лежит что-то не наше. Не трогаю её".into()); } let list: Vec<(&str, &[u8], String)> = files.iter().map(|(n, b)| { let mut x = format!("blob {}\0", b.len()).into_bytes(); x.extend_from_slice(b); (n.as_str(), b.as_slice(), sha1(&x)) }).collect(); if have.len() == list.len() && list.iter().all(|(n, _, h)| have.get(*n) == Some(h)) { return Ok(true); }
+        for (n, b, h) in &list { if have.values().any(|x| x == h) { continue; } p.say(n); let r = self.want("POST", &format!("{g}/blobs"), Some(&json!({ "content": crate::mac::b64(b), "encoding": "base64" })), stop)?; if st(&r, "sha") != h { return Err(format!("{n} дошёл до GitHub с ошибкой")); } }
+        // подпись без настоящей почты: GitHub даёт для этого служебный адрес
+        let me = self.want("GET", "/user", None, stop)?; let who = json!({ "name": st(&me, "login"), "email": format!("{}+{}@users.noreply.github.com", nu(&me, "id") as u64, st(&me, "login")) }); let t = self.want("POST", &format!("{g}/trees"), Some(&json!({ "tree": list.iter().map(|(n, _, h)| json!({ "path": n, "mode": "100644", "type": "blob", "sha": h })).collect::<Vec<_>>() })), stop)?;
+        let k = self.want("POST", &format!("{g}/commits"), Some(&json!({ "message": text, "tree": st(&t, "sha"), "parents": [o], "author": who, "committer": who })), stop)?; self.want("PATCH", &format!("{g}/refs/heads/main"), Some(&json!({ "sha": st(&k, "sha"), "force": false })), stop)?; Ok(false)
+    }
+    // GitHub держит в релизе не больше тысячи файлов: когда тесно, убираем то, чего нет в новом списке
+    pub fn tidy(&self, live: &std::collections::HashSet<String>, stop: &AtomicBool) -> Res<usize> { let r = self.store(stop)?; let have = self.assets(nu(&r, "id") as i64, stop)?; if have.len() < 700 { return Ok(0); } let mut n = 0; for (k, (id, ..)) in have { if k.len() == 40 && !live.contains(&k) { self.call("DELETE", &format!("/repos/{}/releases/assets/{id}", self.repo), None, stop)?; n += 1; } } Ok(n) }
+}
+fn rest(s: u64, stop: &AtomicBool) -> Res<()> { for _ in 0..s * 5 { if stop.load(Relaxed) { return Err("Остановлено".into()); } std::thread::sleep(Duration::from_millis(200)); } Ok(()) }
+fn slow(c: u32, v: &Value) -> bool { c == 429 || (c == 403 && { let m = st(v, "message").to_lowercase(); m.contains("rate limit") || m.contains("abuse") }) }
+fn why(c: u32, v: &Value) -> String { let m = st(v, "message"); match c { 403 | 404 => format!("GitHub не пустил ({c}). Проверь, что у ключа есть право public_repo. {m}"), _ => format!("GitHub ответил {c}. {m} {}", arr(v, "errors").iter().map(|e| if e["message"].is_string() { st(e, "message") } else { st(e, "code") }).collect::<Vec<_>>().join(", ")) }.trim().to_string() }
+#[cfg(test)] mod t { use super::*;
+    #[test] fn site_address() { assert_eq!(page("https://github.com/Nik-1/pack/releases/latest/download/manifest.json").as_deref(), Some("https://nik-1.github.io/pack/")); assert_eq!(page("https://a.b/x/manifest.json"), None); }
+    #[test] fn names_and_answers() { assert!(repo_ok("a-b/c.d_e")); for b in ["", "a", "a/b/c", "a/", "../x", "a b/c", "a/b?c"] { assert!(!repo_ok(b), "{b}"); } assert!(slow(403, &json!({ "message": "You have exceeded a secondary rate limit" })) && !slow(403, &json!({ "message": "Resource not accessible" }))); assert!(Hub::with("короткий".into(), "a/b").is_err()); }
+}

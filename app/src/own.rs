@@ -1,0 +1,8 @@
+// Своя картинка на фон. На Windows её читает сама система, на Mac библиотека image.
+#[cfg_attr(port, path = "own_img.rs")] #[cfg_attr(not(port), path = "own_win.rs")] mod dec; pub use dec::{small, Pic};
+pub const HEAVY: u64 = 60 << 20;
+// тот же дизеринг, что у нашего мира, чтобы картинка была с ним одной крови
+pub fn dither(p: &mut [u32], w: usize) { const B: [f32; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0]; for (i, q) in p.iter_mut().enumerate() { let t = (B[(i / w & 3) * 4 + (i % w & 3)] + 0.5) / 16.0; let c = |s: u32| ((((*q >> s & 255) as f32 / 255.0 * 22.0 + t).floor() / 22.0 * 255.0).min(255.0) as u32) << s; *q = 0xff000000 | c(16) | c(8) | c(0); } }
+#[cfg(test)] mod t { use super::*; use crate::win::thread as init;
+    #[test] fn png_cover_and_refusal() { init(); let d = std::env::temp_dir().join(format!("kent-own-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); let p = d.join("a.png"); let (w, h) = (300u32, 200u32); let px: Vec<u8> = (0..w * h).flat_map(|i| if i % w < w / 2 { [255, 0, 0, 255] } else { [0, 0, 255, 255] }).collect(); crate::img::write(&p.to_string_lossy(), w, h, &px).unwrap(); let q = Pic::open(&p).unwrap(); assert!(!q.gif && (q.w, q.h) == (300, 200)); let o = q.cover(64, 64).unwrap(); assert_eq!((o[0], o[63]), (0xff0000ff, 0xffff0000)); let mut o = q.cover(160, 90).unwrap(); dither(&mut o, 160); assert_eq!(o.len(), 160 * 90); std::fs::write(d.join("b.png"), b"not a picture").unwrap(); assert!(Pic::open(&d.join("b.png")).is_err()); assert!(small(b"junk", 16, 16).is_none()); drop(q); std::fs::remove_dir_all(d).unwrap(); }
+}

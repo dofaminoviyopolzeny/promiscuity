@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Promiscuity, лаунчер нашей сборки</title>
+<meta name="claude:search" content="Одностраничный сайт лаунчера Promiscuity для сборки Minecraft: кнопка «Скачать лаунчер» со стрелками, отдельная кнопка для macOS, экраны лаунчера, обновления и ответы на вопросы. Пиксельный стиль.">
+<meta name="description" content="Лаунчер нашей сборки Minecraft. Один файл, дальше всё ставится и обновляется само.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#14161f">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/kent-display.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="fonts/kent-text.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header id="hero">
+  <canvas id="view" aria-hidden="true"></canvas>
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <a class="mac" href="#">Скачать на macOS</a>
+  <div class="title">
+    <h1>Promiscuity</h1>
+    <p>Лаунчер нашей сборки Minecraft</p>
+  </div>
+  <div class="aim">
+    <i class="arrow a-left" data-dir="right"></i>
+    <i class="arrow a-right" data-dir="left"></i>
+    <i class="arrow a-top" data-dir="down"></i>
+    <a class="get" href="#">Скачать лаунчер</a>
+    <p class="note" role="status">Для Windows, 9 МБ</p>
+  </div>
+</header>
+
+<main>
+  <section id="steps">
+    <div class="words">
+      <h2>Скачал, и&nbsp;ты&nbsp;в&nbsp;игре</h2>
+      <ol>
+        <li><button type="button" data-shot="launcher-setup" aria-pressed="true"><b>Выбери папку</b> Туда встанут сборка, Minecraft и Java. Ярлыки на рабочий стол и в Пуск по желанию.</button></li>
+        <li><button type="button" data-shot="launcher-nick" aria-pressed="false"><b>Напиши ник</b> Входи через Microsoft, ely.by или просто по нику.</button></li>
+        <li><button type="button" data-shot="launcher-home" aria-pressed="false"><b>Жми «Играть»</b> На фоне живой вид нашего мира, а рядом с кнопкой видно, кто из кентов уже в игре.</button></li>
+      </ol>
+    </div>
+    <div class="window">
+      <img src="img/launcher-setup.webp" class="on" width="512" height="288" alt="Экран установки: папка, свободное место и два переключателя для ярлыков">
+      <img src="img/launcher-nick.webp" width="512" height="288" alt="Экран с вопросом «Ты кто?» и полем для ника">
+      <img src="img/launcher-home.webp" width="512" height="288" alt="Главный экран лаунчера: старый город, список мест и медная кнопка «Играть»">
+    </div>
+  </section>
+
+  <section id="update">
+    <div class="words">
+      <h2>Обновляется сам</h2>
+      <p>Вышла новая версия сборки, лаунчер докачает только то, что поменялось. Моды и настройки, которые ты добавил сам, останутся как были.</p>
+      <p>Если сборка у тебя уже стоит, он её найдёт и один раз сделает как у всех. Миры, карта и клавиши останутся.</p>
+      <dl>
+        <div><dt>мода</dt><dd>172</dd></div>
+        <div><dt>эмоута</dt><dd>754</dd></div>
+        <div><dt>мест</dt><dd>12</dd></div>
+      </dl>
+    </div>
+    <img src="img/arena.webp" width="640" height="360" loading="lazy" alt="Арена с медной крышей на берегу, за ней взлётная полоса">
+  </section>
+
+  <section id="faq">
+    <h2>Если <span>что-то</span> не&nbsp;так</h2>
+    <div class="qa">
+      <div><h3>Windows не даёт открыть файл</h3><p>Она так делает с программами без платной подписи. Нажми «Подробнее», потом «Выполнить в любом случае».</p></div>
+      <div><h3>Mac не даёт открыть лаунчер</h3><p>Попробуй открыть один раз, потом зайди в «Системные настройки», «Конфиденциальность и безопасность» и нажми «Всё равно открыть».</p></div>
+      <div><h3>Сколько нужно места</h3><p>Около 4 ГБ. Свободное место видно прямо при выборе папки.</p></div>
+      <div><h3>Можно добавить свои моды</h3><p>Да. Моды, паки и шейдеры ищутся и ставятся прямо в лаунчере, обновление их не удалит.</p></div>
+      <div><h3>Как удалить</h3><p>В Windows через «Приложения», на Mac перетащи в корзину. Сборка и миры останутся в папке, пока сам их не сотрёшь.</p></div>
+    </div>
+  </section>
+
+  <section id="end">
+    <img class="back" src="img/compound.webp" width="640" height="360" loading="lazy" alt="">
+    <h2>Кенты уже там</h2>
+    <div class="aim">
+      <i class="arrow a-left" data-dir="right"></i>
+      <i class="arrow a-right" data-dir="left"></i>
+      <i class="arrow a-top" data-dir="down"></i>
+      <a class="get" href="#">Скачать лаунчер</a>
+      <p class="note" role="status">Для Windows, 9 МБ</p>
+    </div>
+  </section>
+</main>
+
+<footer><p>Все кадры сняты в нашем мире. Сайт и лаунчер сделаны игроками, с Mojang и Microsoft не связаны.</p></footer>
+
+<script src="script.js"></script>
+</body>
+</html>
