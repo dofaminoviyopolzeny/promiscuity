@@ -31,10 +31,13 @@ impl App {
         if !self.cfg.me.is_empty() && self.mode != Mode::Game { let me = u.c.fit(&self.cfg.me, 100); let n = u.c.width(&me); x = w - 72 - 15 - n - 26; let r = [x, 0, n + 32, 21]; let q = u.hit(id("acc", 0), r); if q.over { u.c.rect(r[0], 0, r[2], 21, LIFT); } u.c.face(x + 5, 3, 2, &self.cfg.me, self.feast(), 1.0); u.c.text(x + 26, 7, &me, TX); if q.click && self.mode == Mode::Home { u.ticks.push("tick"); self.gear.tab = 0; self.open(Some(Pan::Gear)); } } self.bar_r = w - x; u.c.dy = 0;
     }
     fn v_where(&mut self, u: &mut Ui) {
-        let dx = self.parts.wher.px(); if dx < -230 || self.own() { return; } let p = &PLACES[self.title]; let b = self.ah - match self.size { Size::Wide => 12, Size::Mid => 68, Size::Slim => 122 }; u.c.dx = dx; let l = two(p.name); for (i, s) in l.iter().enumerate() { u.c.big(14, b - 55 - (l.len() - i) as i32 * 20 + 1, s, TX, 2); }
+        let dx = self.parts.wher.px(); if dx < -230 || self.own() { return; } let p = &PLACES[self.title]; let b = self.where_b(); u.c.dx = dx; let l = two(p.name); for (i, s) in l.iter().enumerate() { u.c.big(14, b - 55 - (l.len() - i) as i32 * 20 + 1, s, TX, 2); }
         let a = format!("x {}  z {}", p.pin[0], p.pin[1]); let s = format!("{} блоков руками", num(p.blocks as i64)); let n = u.c.width(&a).max(u.c.width(&s)); glass(u, [14, b - 48, n + 11, 24]); u.c.text(19, b - 45, &a, TX); u.c.text(19, b - 35, &s, TX);
         for (i, k) in ["left", "right"].iter().enumerate() { if u.btn(id("arrow", i), [14 + 24 * i as i32, b - 18, 22, 18], "", Some(k), true, false) { self.next(if i == 0 { -1 } else { 1 }); } } u.c.dx = 0;
     }
+    // название места стоит слева от кнопок, а если им вдвоём тесно, то над ними
+    pub fn lifted(&self) -> bool { self.size == Size::Wide && self.hot_x().0 < 138 }
+    fn where_b(&self) -> i32 { self.ah - match self.size { Size::Wide if !self.lifted() => 12, Size::Slim => 122, _ => 68 } }
     fn hot_step(&self) -> i32 { if self.size == Size::Wide { 42 } else { 31 } }
     fn hot_x(&self) -> (i32, i32) { let w = self.hot().len() as i32 * self.hot_step() - 1; match self.size { Size::Slim => ((self.aw - w) / 2, self.ah - 64), _ => (((self.aw - w) / 2).min(self.aw - 14 - 150 - 22 - 7 - w), self.ah - 10) } }
     fn v_hot(&mut self, u: &mut Ui, dt: f32) {
@@ -60,7 +63,7 @@ impl App {
     }
     fn tags(&mut self, u: &mut Ui, open: bool) {
         if self.s.cam.is_none() || !self.on || self.first.is_some() || self.own() || self.r.is_none() { return; } let left = if open { if self.size == Size::Wide { 250.0 } else { return } } else { 0.0 }; let mut l = vec![]; for p in &self.s.people { let hat = if p.look.hat { 0.42 } else { 0.0 }; if let Some(a) = self.s.project([p.p[0], p.p[1] + 2.35 + hat - if p.prone { 1.1 } else { 0.0 }, p.p[2]]) { if a[2] < 95.0 && a[0] > left { l.push((a, p.id.clone(), p.me)); } } } l.sort_by(|a, b| a.0[2].total_cmp(&b.0[2]));
-        let (hx, hb) = self.hot_x(); let hw = self.hot().len() as i32 * self.hot_step(); let mut bx = vec![[hx - 2, hb - 64, hw + 4, 70], [self.aw - 190, self.ah - 90, 190, 90], [self.aw - 4 - 172 + self.sign.r[0], 22, self.sign.r[2], self.sign.r[1] + self.sign.r[3]]]; if !open { let b = self.ah - if self.size == Size::Wide { 12 } else { 68 }; bx.push([12, b - 100, 128, 100]); } let mut at: Vec<R> = vec![];
+        let (hx, hb) = self.hot_x(); let hw = self.hot().len() as i32 * self.hot_step(); let mut bx = vec![[hx - 2, hb - 64, hw + 4, 70], [self.aw - 190, self.ah - 90, 190, 90], [self.aw - 4 - 172 + self.sign.r[0], 22, self.sign.r[2], self.sign.r[1] + self.sign.r[3]]]; if !open { let b = self.where_b(); bx.push([12, b - 100, 128, 100]); } let mut at: Vec<R> = vec![];
         for (a, n, me) in l { let w = u.c.pix_w(&n) + 6; let x = (a[0] - w as f32 / 2.0).round() as i32; let mut y = a[1].round() as i32 - 13; for b in &at { if x < b[0] + b[2] + 1 && x + w + 1 > b[0] && (y - b[1]).abs() < 12 { y = b[1] - 12; } } if y < 24 || bx.iter().any(|r| x < r[0] + r[2] && x + w > r[0] && y < r[1] + r[3] && y + 11 > r[1]) { continue; } at.push([x, y, w, 11]); glass(u, [x, y, w, 11]); u.c.pix(x + 3, y + 1, &n, if me { BRASS } else { TX }); }
     }
 

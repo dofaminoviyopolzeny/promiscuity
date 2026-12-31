@@ -1,5 +1,5 @@
 // Версия лаунчера и адрес сборки в его хвосте. Общее у лаунчера и панели (../panel).
-pub const VER: u32 = 6;
+pub const VER: u32 = 7;
 // адрес сборки дописан в хвост самого лаунчера: кентам достаточно запустить файл, вводить ничего не надо
 const TAIL: &[u8] = b"\n@promiscuity-source:";
 pub fn split_tail(b: &[u8]) -> (usize, String) { let from = b.len().saturating_sub(700); match b[from..].windows(TAIL.len()).rposition(|w| w == TAIL) { Some(i) => (from + i, String::from_utf8_lossy(&b[from + i + TAIL.len()..]).trim().to_string()), None => (b.len(), String::new()) } }
