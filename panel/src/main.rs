@@ -3,7 +3,7 @@
 // Панель того, кто ведёт сборку: подключить GitHub, выложить сборку и сайт. Кентам она не нужна.
 // Рядом с ней лежат promiscuity.exe, promiscuity-mac.zip и папка site: их она и выкладывает.
 #[path = "../../app/src/core/mod.rs"] mod core; #[path = "../../app/src/os.rs"] mod os; #[path = "../../app/src/win.rs"] mod win; #[path = "../../app/src/ui.rs"] mod ui; #[path = "../../app/src/math.rs"] mod math; #[path = "../../app/src/mac.rs"] mod mac; #[path = "../../app/src/cfg.rs"] mod cfg; #[path = "../../app/src/ver.rs"] mod ver;
-#[path = "../../app/src/skin.rs"] mod skin; #[path = "../../app/src/img.rs"] mod img;
+#[path = "../../app/src/skin.rs"] mod skin; #[path = "../../app/src/font.rs"] mod font; #[path = "../../app/src/img.rs"] mod img;
 mod base; mod hub; mod release;
 // общий код просит у лаунчера две мелочи, которых у панели нет
 mod scene { use crate::math::V3; #[derive(Clone)] pub struct Body { pub skin: [V3; 2], pub hair: [V3; 2], pub shirt: [V3; 2], pub legs: [V3; 2], pub cape: V3, pub pack: u8, pub face: [&'static [u8; 8]; 8], pub hat: bool, pub wear: Option<(usize, bool)> } }
@@ -34,7 +34,7 @@ fn main() {
         while let Ok(m) = p.rx.try_recv() { m(&mut p); } p.watch(); let e = p.win.events(); if e.quit { p.keep(); break; } if e.min || p.win.iconic() { continue; } let dt = last.elapsed().as_secs_f32().min(0.2); last = Instant::now(); p.copied = (p.copied - dt).max(0.0);
         let k = p.k(); let (w, h) = p.win.client(); let (w, h) = ((w as i32 + k - 1) / k, (h as i32 + k - 1) / k); u.mx = e.x.div_euclid(k); u.my = e.y.div_euclid(k); u.inside = e.inside; u.down = e.down; u.press |= e.press; u.rel |= e.rel; u.wheel += e.wheel;
         if e.keys.contains(&Key::Paste) && u.focus != 0 { if let Clip::Text(s) = paste(p.win.h, false) { u.clip_in = Some(s); } } if u.focus != 0 { u.keys.extend(e.keys.iter().copied()); }
-        u.begin(w, h, dt); p.view(&mut u); if let Some(c) = u.clip_out.take() { copy(p.win.h, &c); } u.end(); p.win.sheet(Some((&u.c.px, u.c.w, u.c.h, k))); if p.over || t0.elapsed().as_secs() > limit { p.keep(); break; }
+        u.begin(w, h, k, dt); p.view(&mut u); if let Some(c) = u.clip_out.take() { copy(p.win.h, &c); } u.end(); p.win.sheet(Some((&u.c.px, u.c.pw, u.c.ph, 1))); if p.over || t0.elapsed().as_secs() > limit { p.keep(); break; }
     } os::bye();
 }
 
@@ -43,7 +43,7 @@ fn fake() -> Option<PathBuf> { flag("--hub").then(|| arg("--clip")).flatten().ma
 fn board_n() -> u32 { match fake() { Some(f) => std::fs::metadata(f).map_or(0, |m| m.len() as u32), None => unsafe { GetClipboardSequenceNumber() } } }
 fn board(w: &Win) -> Option<String> { match fake() { Some(f) => std::fs::read_to_string(f).ok(), None => match paste(w.h, false) { Clip::Text(s) => Some(s), _ => None } } }
 fn key(s: &str) -> Option<String> { let k = s.trim(); (k.starts_with("ghp_") && (36..100).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).then(|| k.into()) }
-fn short(u: &Ui, p: &str, w: i32) -> String { let mut s = p.replace('\\', "/"); if u.c.width(&s, Font::T) <= w { return s; } while u.c.width(&s, Font::T) > w - 6 && s.chars().count() > 3 { s = s.chars().skip(1).collect(); } format!("…{s}") }
+fn short(u: &Ui, p: &str, w: i32) -> String { let mut s = p.replace('\\', "/"); if u.c.width(&s) <= w { return s; } while u.c.width(&s) > w - 6 && s.chars().count() > 3 { s = s.chars().skip(1).collect(); } format!("…{s}") }
 fn mb(b: u64) -> String { let m = b as f64 / 1e6; if m < 10.0 { format!("{m:.1} МБ") } else { format!("{m:.0} МБ") } }
 fn files(n: usize) -> String { let w = match (n % 10, n % 100) { (_, 11..=14) => "файлов", (1, _) => "файл", (2..=4, _) => "файла", _ => "файлов" }; format!("{n} {w}") }
 
@@ -94,7 +94,7 @@ impl App {
     }
     // проверка вида: картинки состояний без окна на экране
     fn shot(&mut self, dir: &str) {
-        let mut u = Ui::new(); let mut go = |p: &mut App, n: &str| { for _ in 0..2 { u.begin(W, H, 0.0); p.view(&mut u); u.end(); } let b: Vec<u8> = u.c.px.iter().flat_map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8]).collect(); let _ = std::fs::write(format!("{dir}/{n}.rgb"), b); };
+        let mut u = Ui::new(); let mut go = |p: &mut App, n: &str| { for _ in 0..2 { u.begin(W, H, 2, 0.0); p.view(&mut u); u.end(); } let b: Vec<u8> = u.c.px.iter().flat_map(|c| [(c >> 16) as u8, (c >> 8) as u8, *c as u8]).collect(); let _ = std::fs::write(format!("{dir}/{n}.rgb"), b); };
         self.linked = false; go(self, "1"); self.wait = Some((0, Instant::now())); go(self, "2"); self.wait = None; self.linked = true; self.o.repo = "nick/promiscuity".into(); self.n = 0; go(self, "3"); self.n = 171; self.out = Some(Out::Took(base::Took { new: vec!["sodium-0.6.13.jar".into(), "create-client.toml".into()], gone: vec!["old.jar".into()], mine: vec!["options.txt".into()], hid: vec!["Advanced XRay".into(), "MineBot".into()], bytes: 4 << 20, ..Default::default() })); go(self, "7"); let mut d = Done { lv: 30, files: 1840, sent: (212, 640 << 20), hid: vec!["Advanced XRay".into(), "MineBot".into()], mac: true, new: vec!["Sodium 0.6.13".into(), "Emotecraft 2.4 (новое)".into()], ..Default::default() }; self.out = Some(Out::Plan(d.clone())); go(self, "4");
         d.site = Some(Ok(Site { url: "https://nick.github.io/promiscuity/".into(), set: "x".into(), ..Default::default() })); self.out = Some(Out::All(d)); go(self, "5"); let p = Prog::default(); p.say("Моды: Sodium"); p.begin(100); p.add(37); self.out = None; self.more = true; self.job = Some((Job::All, Arc::new(p))); go(self, "6");
     }

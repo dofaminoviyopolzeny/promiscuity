@@ -28,10 +28,10 @@ impl App {
             let a = (r * 22.5f32).to_radians(); let o = at([p[0] as f32 + 0.5 - a.sin() * 0.08, p[1] as f32, p[2] as f32 + 0.5 + a.cos() * 0.08]); let (dx, dz) = (a.cos() * 0.4375, a.sin() * 0.4375);
             let q = |k: f32, y: f32| self.s.project([o[0] + dx * k, o[1] + y, o[2] + dz * k]); let (Some(l), Some(r), Some(lo), Some(hi)) = (q(-1.0, 0.3), q(1.0, 0.3), q(0.0, 0.0), q(0.0, 0.625)) else { continue };
             let (w, h) = (r[0] - l[0], lo[1] - hi[1]); if w < 14.0 { continue; } let (cx, k) = ((l[0] + r[0]) / 2.0, (r[1] - l[1]) / w); let lines: Vec<&str> = t.split('\n').collect(); let n = lines.len() as i32;
-            let full = lines.iter().all(|s| (u.c.width(s, Font::T) as f32) < w - 1.0) && (n * 9) as f32 <= h + 2.0; let (lh, tall) = if full { (9, n * 9) } else { (6, n * 6 - 1) }; let top = (hi[1] + ((h - tall as f32) / 2.0).clamp(-2.0, 3.0)).round() as i32;
+            let full = lines.iter().all(|s| (u.c.pix_w(s) as f32) < w - 1.0) && (n * 9) as f32 <= h + 2.0; let (lh, tall) = if full { (9, n * 9) } else { (6, n * 6 - 1) }; let top = (hi[1] + ((h - tall as f32) / 2.0).clamp(-2.0, 3.0)).round() as i32;
             for (i, s) in lines.iter().enumerate() {
-                let mut x = (cx - if full { u.c.width(s, Font::T) } else { small(s) } as f32 / 2.0).round() as i32; let y = top + i as i32 * lh; let slant = |x: i32| ((x as f32 - cx) * k).round() as i32;
-                if full { for ch in s.chars() { let mut b = [0; 4]; x = u.c.text(x, y + slant(x + 3) - 1, ch.encode_utf8(&mut b), c); } }
+                let mut x = (cx - if full { u.c.pix_w(s) } else { small(s) } as f32 / 2.0).round() as i32; let y = top + i as i32 * lh; let slant = |x: i32| ((x as f32 - cx) * k).round() as i32;
+                if full { for ch in s.chars() { let mut b = [0; 4]; x = u.c.pix(x, y + slant(x + 3) - 1, ch.encode_utf8(&mut b), c); } }
                 else { for ch in s.chars() { if let Some(g) = tiny(ch) { u.c.mask(x, y + slant(x + 2), g, c); x += g[0].len() as i32 + 1; } else { x += 2; } } }
             }
         }

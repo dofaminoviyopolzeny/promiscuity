@@ -275,6 +275,6 @@ void main() { VF i; i.q = fQ; i.pos = gl_FragCoord; o0 = ps_post(i); }
 // окно: снизу мир или своя картинка, сверху интерфейс, всё целыми крупными пикселями
 #ifdef E_ps_out
 layout(location = 0) out vec4 o0; in vec2 fQ;
-vec4 ps_out(VF i) { ivec3 p = ivec3(ivec2(i.pos.xy / K), 0); vec3 c = vec3(.0784, .0863, .1216); if (PicOn > 1.5) c = mix(c * 0, texelFetch(T1, clamp(ivec2((i.pos.xy * PicScale + PicOff) * vec2(textureSize(T1, 0))), ivec2(0), textureSize(T1, 0) - 1), 0).rgb, PicDim); else if (PicOn > .5) c = textureLod(T1, i.pos.xy * PicScale + PicOff, 0.).rgb * PicDim; else if (PicOn > -.5) c = texelFetch(T0, p.xy, 0).rgb; vec4 u = texelFetch(T2, p.xy, 0); return vec4(c * (1. - u.a) + u.rgb, 1.); }
+vec4 ps_out(VF i) { ivec3 p = ivec3(ivec2(i.pos.xy / K), 0); vec3 c = vec3(.0784, .0863, .1216); if (PicOn > 1.5) c = mix(c * 0, texelFetch(T1, clamp(ivec2((i.pos.xy * PicScale + PicOff) * vec2(textureSize(T1, 0))), ivec2(0), textureSize(T1, 0) - 1), 0).rgb, PicDim); else if (PicOn > .5) c = textureLod(T1, i.pos.xy * PicScale + PicOff, 0.).rgb * PicDim; else if (PicOn > -.5) c = texelFetch(T0, p.xy, 0).rgb; vec4 u = texelFetch(T2, ivec2(i.pos.xy), 0); return vec4(c * (1. - u.a) + u.rgb, 1.); }
 void main() { VF i; i.q = fQ; i.pos = gl_FragCoord; o0 = ps_out(i); }
 #endif

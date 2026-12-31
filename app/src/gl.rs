@@ -81,6 +81,7 @@ impl Gfx {
     pub fn blocks(&self, layers: u32, mips: &[Vec<u8>]) -> Gr<Srv> { Ok(Obj::new(Kind::Stack, 16, 16, layers, SRGB, Some(mips.concat()))) }
     // ---------- рисование ----------
     pub fn fill(&self, t: &Tex, px: &[u32]) { let i = t.t.id(); let g = f(); unsafe { (g.ActiveTexture)(0x84C0 + 9); (g.BindTexture)(T2, i); (g.PixelStorei)(0x0CF5, 4); (g.TexSubImage2D)(T2, 0, 0, 0, t.w as i32, t.h as i32, t.t.fmt.1, t.t.fmt.2, px.as_ptr() as P); (g.BindTexture)(T2, 0); } }
+    pub fn patch(&self, t: &Tex, px: &[u32], r: [i32; 4]) { let i = t.t.id(); let g = f(); unsafe { (g.ActiveTexture)(0x84C0 + 9); (g.BindTexture)(T2, i); (g.PixelStorei)(0x0CF5, 4); (g.PixelStorei)(0x0CF2, t.w as i32); (g.TexSubImage2D)(T2, 0, r[0], r[1], r[2] - r[0], r[3] - r[1], t.t.fmt.1, t.t.fmt.2, px[(r[1] as u32 * t.w + r[0] as u32) as usize..].as_ptr() as P); (g.PixelStorei)(0x0CF2, 0); (g.BindTexture)(T2, 0); } }
     pub fn write(&self, b: &Buf, at: usize, d: &[u8], _fresh: bool) -> bool { let mut m = b.data.lock().unwrap(); let Some(v) = m.as_mut().and_then(|v| v.get_mut(at..at + d.len())) else { return false }; v.copy_from_slice(d); true }
     pub fn begin(&self, cb: &[Buf; 3], _: &[Option<Sam>; 5]) { st(|s| s.looks()); for (i, b) in cb.iter().enumerate() { unsafe { (f().BindBufferBase)(UB, i as u32, b.id()); } } }
     pub fn view(&self, w: u32, h: u32) { unsafe { (f().Viewport)(0, 0, w as i32, h as i32) } }

@@ -203,4 +203,4 @@ float4 ps_post(VF i) : SV_Target {
   return float4(c, 1.);
 }
 // окно: снизу мир или своя картинка, сверху интерфейс, всё целыми крупными пикселями
-float4 ps_out(VF i) : SV_Target { int3 p = int3(int2(i.pos.xy / K), 0); float3 c = float3(.0784, .0863, .1216); [branch] if (PicOn > 1.5) c = lerp(c * 0, T1.SampleLevel(Pt, i.pos.xy * PicScale + PicOff, 0).rgb, PicDim); else if (PicOn > .5) c = T1.SampleLevel(Lin, i.pos.xy * PicScale + PicOff, 0).rgb * PicDim; else if (PicOn > -.5) c = T0.Load(p).rgb; float4 u = T2.Load(p); return float4(c * (1. - u.a) + u.rgb, 1.); }
+float4 ps_out(VF i) : SV_Target { int3 p = int3(int2(i.pos.xy / K), 0); float3 c = float3(.0784, .0863, .1216); [branch] if (PicOn > 1.5) c = lerp(c * 0, T1.SampleLevel(Pt, i.pos.xy * PicScale + PicOff, 0).rgb, PicDim); else if (PicOn > .5) c = T1.SampleLevel(Lin, i.pos.xy * PicScale + PicOff, 0).rgb * PicDim; else if (PicOn > -.5) c = T0.Load(p).rgb; float4 u = T2.Load(int3(int2(i.pos.xy), 0)); return float4(c * (1. - u.a) + u.rgb, 1.); }

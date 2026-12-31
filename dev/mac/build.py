@@ -36,7 +36,7 @@ sys.exit(subprocess.run([r'{lld}'] + a).returncode)
 """, encoding='utf-8'); c = WORK / 'link.cmd'; c.write_text(f'@"{sys.executable}" "{w}" %*\r\n', newline=''); return c
 def one(t):
     e = dict(os.environ, SDKROOT=str(SDK), MACOSX_DEPLOYMENT_TARGET='11.0', CARGO_TARGET_DIR=str(WORK / t)); u = t.upper().replace('-', '_')
-    e[f'CARGO_TARGET_{u}_LINKER'] = str(WORK / 'link.cmd'); e[f'CARGO_TARGET_{u}_RUSTFLAGS'] = '-C linker-flavor=ld64.lld -C link-arg=-undefined -C link-arg=dynamic_lookup -C link-arg=-adhoc_codesign'
+    e[f'CARGO_TARGET_{u}_LINKER'] = str(WORK / 'link.cmd'); e[f'CARGO_TARGET_{u}_RUSTFLAGS'] = f'--remap-path-prefix={Path.home()}=~ -C linker-flavor=ld64.lld -C link-arg=-undefined -C link-arg=dynamic_lookup -C link-arg=-adhoc_codesign'
     r = subprocess.run(['cargo', 'build', '--release', '--features', 'portable', '--target', t], cwd=APP, env=e, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if r.returncode: sys.exit(f'{t} не собрался:\n' + r.stderr[-6000:])
     return WORK / t / t / 'release/promiscuity'
