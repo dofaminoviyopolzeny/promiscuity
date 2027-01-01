@@ -22,8 +22,9 @@ const TINY: &[(char, [&str; 5])] = &[
 fn tiny(c: char) -> Option<&'static [&'static str; 5]> { let c = c.to_uppercase().next()?; TINY.iter().find(|t| t.0 == c).map(|t| &t.1) }
 fn small(s: &str) -> i32 { s.chars().map(|c| tiny(c).map_or(2, |g| g[0].len() as i32 + 1)).sum::<i32>() - 1 }
 impl App {
+    // рынок стоит у самой камеры и виден с первой секунды, даже пока сборка качается и остальной мир достраивается: надписи вместе с ним
     pub fn signs(&self, u: &mut Ui) {
-        if PLACES[self.pl].id != "market" || self.s.cam.is_none() || self.s.flying() || self.s.free.is_some() || self.s.build < 1.0 || self.own() || self.r.is_none() || self.first.is_some() { return; }
+        if PLACES[self.pl].id != "market" || self.s.cam.is_none() || self.s.flying() || self.s.free.is_some() || self.own() || self.r.is_none() || self.first.is_some() { return; }
         let night = self.night(); for (p, r, c, t) in SIGNS { let c = if night { NIGHT.iter().find(|n| n.0 == p).map_or(c, |n| n.1) } else { c };
             let a = (r * 22.5f32).to_radians(); let o = at([p[0] as f32 + 0.5 - a.sin() * 0.08, p[1] as f32, p[2] as f32 + 0.5 + a.cos() * 0.08]); let (dx, dz) = (a.cos() * 0.4375, a.sin() * 0.4375);
             let q = |k: f32, y: f32| self.s.project([o[0] + dx * k, o[1] + y, o[2] + dz * k]); let (Some(l), Some(r), Some(lo), Some(hi)) = (q(-1.0, 0.3), q(1.0, 0.3), q(0.0, 0.0), q(0.0, 0.625)) else { continue };

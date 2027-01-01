@@ -1,7 +1,7 @@
 // Моды, ресурспаки и шейдеры: что стоит, включить, выключить, убрать, добавить файлом или найти на Modrinth.
 use super::util::*;
 use serde_json::Value;
-use std::{collections::HashSet, fs, path::{Path, PathBuf}, sync::atomic::AtomicBool};
+use std::{collections::HashSet, fs, path::{Path, PathBuf}};
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Kind { Mod, Pack, Shader }
 impl Kind { pub const ALL: [Kind; 3] = [Kind::Mod, Kind::Pack, Kind::Shader]; pub fn dir(self) -> &'static str { match self { Kind::Mod => "mods", Kind::Pack => "resourcepacks", Kind::Shader => "shaderpacks" } } fn api(self) -> &'static str { match self { Kind::Mod => "mod", Kind::Pack => "resourcepack", Kind::Shader => "shader" } } fn loader(self) -> &'static str { match self { Kind::Mod => "[\"neoforge\"]", Kind::Pack => "[\"minecraft\"]", Kind::Shader => "[\"iris\",\"optifine\"]" } } }
 #[derive(Clone, Default, Debug)] pub struct Info { pub id: String, pub name: String, pub version: String, pub logo: String }
@@ -54,9 +54,9 @@ pub fn search(kind: Kind, q: &str, mc: &str, from: usize) -> Res<Vec<Found>> {
 pub fn page(f: &Found) -> String { format!("https://modrinth.com/{}/{}", f.kind.api(), f.slug) }
 fn best(kind: Kind, id: &str, mc: &str) -> Res<Value> { let v = get_json(&format!("{API}/project/{id}/version?loaders={}&game_versions={}", enc(kind.loader()), enc(&format!("[\"{mc}\"]"))))?; let l = v.as_array().cloned().unwrap_or_default(); l.iter().find(|x| st(x, "version_type") == "release").or(l.first()).cloned().ok_or_else(|| "Под нашу версию игры такого нет".into()) }
 // ставит вместе с тем, без чего мод не запустится. Вернёт, сколько всего файлов легло
-pub fn install(root: &Path, f: &Found, mc: &str, stop: &AtomicBool) -> Res<usize> {
+pub fn install(root: &Path, f: &Found, mc: &str, p: &super::pack::Prog) -> Res<usize> {
     let have: HashSet<String> = if f.kind == Kind::Mod { installed(root).into_iter().map(|i| i.0).collect() } else { HashSet::new() }; let mut todo = vec![(f.id.clone(), true)]; let mut seen = HashSet::new(); let mut n = 0; let tmp = root.join(".launcher/add"); fs::create_dir_all(&tmp).map_err(io)?; let mut done = vec![];
-    while let Some((id, main)) = todo.pop() { if !seen.insert(id.clone()) || seen.len() > 30 { continue; } let v = best(f.kind, &id, mc)?; let fs_ = arr(&v, "files"); let x = fs_.iter().find(|x| x["primary"].as_bool() == Some(true)).or(fs_.first()).ok_or("У автора нет файла")?; let name = st(x, "filename").to_string(); if !super::pack::safe(&name) || name.contains('/') { return Err("Странное имя файла".into()); } let to = tmp.join(&name); fetch(st(x, "url"), &to, st(&x["hashes"], "sha1"), stop, &|_| {})?;
+    while let Some((id, main)) = todo.pop() { if !seen.insert(id.clone()) || seen.len() > 30 { continue; } let v = best(f.kind, &id, mc)?; let fs_ = arr(&v, "files"); let x = fs_.iter().find(|x| x["primary"].as_bool() == Some(true)).or(fs_.first()).ok_or("У автора нет файла")?; let name = st(x, "filename").to_string(); if !super::pack::safe(&name) || name.contains('/') { return Err("Странное имя файла".into()); } let to = tmp.join(&name); fetch(st(x, "url"), &to, st(&x["hashes"], "sha1"), p, &|_| {})?;
         if f.kind == Kind::Mod { match mod_info(&to) { Some(i) if have.contains(&i.id) => { let _ = fs::remove_file(&to); if main { return Err(format!("{} уже стоит", i.name)); } continue; } None if main => { let _ = fs::remove_file(&to); return Err("Этот мод не для NeoForge".into()); } _ => {} } for d in arr(&v, "dependencies") { if st(d, "dependency_type") == "required" && !st(d, "project_id").is_empty() { todo.push((st(d, "project_id").into(), false)); } } } done.push((to, name)); }
     fs::create_dir_all(root.join(f.kind.dir())).map_err(io)?; for (a, name) in done { let b = root.join(f.kind.dir()).join(&name); if b.exists() { let _ = fs::remove_file(a); continue; } fs::rename(a, &b).map_err(io)?; n += 1; if f.kind != Kind::Mod { toggle(root, &Item { kind: f.kind, file: name, name: String::new(), ver: String::new(), on: false, mine: true, size: 0 }, true)?; } } Ok(n)
 }
