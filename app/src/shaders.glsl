@@ -12,7 +12,7 @@ layout(std140) uniform PassCB { mat4 VP; vec3 Eye; float Clip; vec2 Px; float SS
 };
 layout(std140) uniform PostCB { vec2 BD; vec2 SunP; float Asp, Near, Far, Bloom; float Edge, Dim, Levels, PSS; vec2 PRes; vec2 Pad4; vec4 Foot; vec3 TintSh; float Pad5; vec3 Ray; float Pad6; 
 };
-layout(std140) uniform OutCB { vec2 PicScale; vec2 PicOff; float K; float PicOn; float PicDim; float UiOn; vec2 OutPad; vec2 PicTexel; 
+layout(std140) uniform OutCB { vec2 PicScale; vec2 PicOff; float K; float PicOn; float PicDim; float UiOn; vec2 Crew; vec2 PicTexel; 
 };
 uniform usampler2D Q; uniform usampler2D KS; uniform usampler2D FQ; uniform sampler2D Pal; uniform sampler2DArray Tex; uniform usampler2D Id; uniform sampler2DShadow Sh; uniform sampler2D Noise; uniform sampler2D Ref; uniform sampler2D Skin;
 uniform sampler2D T0; uniform sampler2D T1; uniform sampler2D T2; uniform sampler2D T3; uniform sampler2D TD; uniform sampler2D T5;
@@ -213,27 +213,20 @@ void main() { VF i; i.q = fQ; i.pos = gl_FragCoord; O2 r = ps_sky(i); o0 = r.c; 
 #endif
 
 // ---------- кубики: дым, лепестки, снег, осколки, очки, кенты ----------
-struct VC { vec3 n; vec4 c; float e; vec3 p; vec2 t; vec4 pos; };
+struct VC { vec3 n; vec4 c; float e; vec3 p; vec4 pos; };
 const vec3 FN[6] = vec3[6]( vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1) );
 #ifdef E_vs_cube
-layout(location = 0) in vec4 aA; layout(location = 1) in vec4 aB; layout(location = 2) in vec4 aD; flat out vec3 cN; flat out vec4 cC; flat out float cE; out vec3 cP; out vec2 cT;
-// часть тела в скине, подробности в shaders.hlsl
-vec2 wear(vec3 l, vec3 n, vec3 c, float m) {
-  if (m > 1.5) { l.yz = -l.yz; n.yz = -n.yz; } else if (m > .5) { l = vec3(l.x, l.z, -l.y); n = vec3(n.x, n.z, -n.y); }
-  vec3 s = mod(floor(c.z / vec3(1., 16., 256.) + .01), 16.), q = l * .499 + .5; float w = s.x, d = s.z; vec2 t;
-  if (n.y > .5) t = vec2(d + q.x * w, q.z * d); else if (n.y < -.5) t = vec2(d + w + q.x * w, q.z * d); else { t.y = d + (1. - q.y) * s.y; t.x = n.z > .5 ? d + q.x * w : n.z < -.5 ? 2. * d + w + (1. - q.x) * w : n.x < -.5 ? q.z * d : d + w + (1. - q.z) * d; }
-  return c.xy + t;
-}
+layout(location = 0) in vec4 aA; layout(location = 1) in vec4 aB; layout(location = 2) in vec4 aD; flat out vec3 cN; flat out vec4 cC; flat out float cE; out vec3 cP;
 VC vs_cube(uint v, vec4 iP, vec4 iC, vec4 iS) {
   VC o; int f = int(v) / 6, c = int(v) % 6; vec2 q = c == 0 ? vec2(-1, -1) : c == 1 || c == 3 ? vec2(1, -1) : c == 2 || c == 5 ? vec2(-1, 1) : vec2(1, 1); vec3 n = FN[f], a = abs(n.y) > .5 ? vec3(1, 0, 0) : vec3(0, 1, 0), b = cross(n, a), l = n + a * q.x + b * q.y;
-  float s = sin(iS.w), k = cos(iS.w); l *= .5 * iS.xyz; vec3 p = iP.xyz + vec3(k * l.x + s * l.z, l.y, -s * l.x + k * l.z); o.n = vec3(k * n.x + s * n.z, n.y, -s * n.x + k * n.z); o.c = iC; o.e = iP.w; o.p = p; o.pos = (VP * vec4(p, 1.)); o.t = vec2(0.); if (iC.w > 1.5) { o.t = wear(n + a * q.x + b * q.y, n, iC.xyz, iP.w); o.e = 0.; } return o;
+  float s = sin(iS.w), k = cos(iS.w); l *= .5 * iS.xyz; vec3 p = iP.xyz + vec3(k * l.x + s * l.z, l.y, -s * l.x + k * l.z); o.n = vec3(k * n.x + s * n.z, n.y, -s * n.x + k * n.z); o.c = iC; o.e = iP.w; o.p = p; o.pos = (VP * vec4(p, 1.)); return o;
 }
-void main() { VC o = vs_cube(uint(gl_VertexID), aA, aB, aD); cN = o.n; cT = o.t; cC = o.c; cE = o.e; cP = o.p; vec4 p = o.pos; gl_Position = vec4(p.x, -p.y, 2. * p.z - p.w, p.w); }
+void main() { VC o = vs_cube(uint(gl_VertexID), aA, aB, aD); cN = o.n; cC = o.c; cE = o.e; cP = o.p; vec4 p = o.pos; gl_Position = vec4(p.x, -p.y, 2. * p.z - p.w, p.w); }
 #endif
 #ifdef E_ps_cube
-layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1; flat in vec3 cN; flat in vec4 cC; flat in float cE; in vec3 cP; in vec2 cT;
-O2 ps_cube(VC i) { O2 r; if (i.p.y < Clip) discard; if (i.c.a > 1.5) { vec4 s = texelFetch(Skin, ivec2(i.t), 0); if (s.a < .5) discard; i.c = vec4(pow(max(s.rgb, vec3(.01)), vec3(2.2)), i.c.a - 2.); } float b = bayer(floor(gl(i.pos) / SS)); if (i.c.a < .995 && i.c.a < b) discard; vec3 n = normalize(i.n), a = i.c.rgb, c = a * (mix(Gnd, Sky, n.y * .5 + .5) * .9 + SunC * max(dot(n, Sun), 0.) * .9) + a * i.e * 3.; r.c = vec4(air(c, i.p, b - .5), 1.); r.n = vec4(n * .5 + .5, i.e * .8); return r; }
-void main() { VC i; i.n = cN; i.c = cC; i.e = cE; i.p = cP; i.t = cT; i.pos = gl_FragCoord; O2 r = ps_cube(i); o0 = r.c; o1 = r.n; }
+layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1; flat in vec3 cN; flat in vec4 cC; flat in float cE; in vec3 cP;
+O2 ps_cube(VC i) { O2 r; if (i.p.y < Clip) discard; float b = bayer(floor(gl(i.pos) / SS)); if (i.c.a < .995 && i.c.a < b) discard; vec3 n = normalize(i.n), a = i.c.rgb, c = a * (mix(Gnd, Sky, n.y * .5 + .5) * .9 + SunC * max(dot(n, Sun), 0.) * .9) + a * i.e * 3.; r.c = vec4(air(c, i.p, b - .5), 1.); r.n = vec4(n * .5 + .5, i.e * .8); return r; }
+void main() { VC i; i.n = cN; i.c = cC; i.e = cE; i.p = cP; i.pos = gl_FragCoord; O2 r = ps_cube(i); o0 = r.c; o1 = r.n; }
 #endif
 
 // ---------- свечение, лучи и сборка кадра ----------
@@ -253,6 +246,24 @@ float ps_rays(VF i) { float s = 0., w, h; w = float(textureSize(T0, 0).x); h = f
 void main() { VF i; i.q = fQ; i.pos = gl_FragCoord; o0 = ps_rays(i); }
 #endif
 float lin(float d) { float z = d * 2. - 1.; return 2. * Near * Far / (Far + Near - z * (Far - Near)); }
+// ---------- кенты: модель игрока из игры, в полном разрешении окна ----------
+#ifdef E_vs_doll
+layout(location = 0) in vec4 aA; layout(location = 1) in vec4 aB; layout(location = 2) in vec4 aD; out vec2 dT; flat out vec4 dC;
+// D.w это размер в скине и вид грани: 0 скин, 1 просто цвет, 2 тень под ногами, 3 ещё не собранная часть тела
+void main() {
+  int v = gl_VertexID, c = v < 3 ? v : v == 3 ? 2 : v == 4 ? 1 : 3; float i = float(c & 1), j = float(c >> 1); vec3 p = aA.xyz + aB.xyz * i + aD.xyz * j * (i > .5 ? aD.w : 1.); float k = floor(aB.w / 4225.), r = aB.w - k * 4225.; vec2 s = vec2(mod(r, 65.), floor(r / 65. + .001)) - 32.;
+  vec3 n = normalize(cross(aD.xyz, aB.xyz)), f = normalize(vec3(-Fw.x, 0., -Fw.z)), t = vec3(f.z, 0., -f.x); float l = clamp(.46 + .42 * max(dot(n, f), 0.) + .54 * max(n.y, 0.) + .24 * max(-dot(n, t), 0.) + .08 * max(dot(n, t), 0.), 0., 1.);
+  vec4 q = VP * vec4(p, 1.); gl_Position = vec4(q.x, -q.y, 2. * q.z - q.w, q.w); dT = k > .5 && k < 2.5 ? vec2(i, j) * 2. - 1. : vec2(mod(aA.w, 128.), floor(aA.w / 128.)) + s * vec2(i, j); dC = k > .5 && k < 1.5 ? vec4(floor(aA.w / 65536.), mod(floor(aA.w / 256.), 256.), mod(aA.w, 256.), 1.) : vec4(l, l, l, k);
+}
+#endif
+#ifdef E_ps_doll
+layout(location = 0) out vec4 o0; in vec2 dT; flat in vec4 dC;
+void main() {
+  if (lin(texelFetch(TD, ivec2(gl_FragCoord.xy * Px), 0).r) < lin(gl_FragCoord.z) - .16) discard; if (dC.a > 1.5 && dC.a < 2.5) { float a = clamp(1. - dot(dT, dT), 0., 1.); o0 = vec4(0., 0., 0., a * .5 * Dim); return; }
+  float day = 1. - Lamp; vec3 tone = mix(vec3(.93, .84, .72), vec3(1.), day) * mix(vec3(1.), SunC / max(SunC.x, max(SunC.y, SunC.z)), .08 + .2 * day) * Dim; if (dC.a > .5 && dC.a < 1.5) { o0 = vec4(dC.rgb / 255. * Dim, 1.); return; }
+  vec4 s = texelFetch(Skin, ivec2(floor(dT)), 0); if (s.a < .5) discard; float a = dC.a > 2.5 ? .28 : 1.; o0 = vec4(s.rgb * dC.rgb * tone + Flash * .5, 1.) * a;
+}
+#endif
 float dep(ivec2 p) { int s = int(PSS); p = clamp(p, ivec2(0), ivec2(PRes) - 1); float m = 1.; for (int y = 0; y < s; y++) for (int x = 0; x < s; x++) m = min(m, texelFetch(TD, ivec2(p * s + ivec2(x, y)), 0).r); return lin(m); }
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
 // T0 цвет, T1 нормали, T2 T3 свечение, T5 лучи. Здесь p сверху вниз, gp снизу вверх
@@ -275,6 +286,6 @@ void main() { VF i; i.q = fQ; i.pos = gl_FragCoord; o0 = ps_post(i); }
 // окно: снизу мир или своя картинка, сверху интерфейс, всё целыми крупными пикселями
 #ifdef E_ps_out
 layout(location = 0) out vec4 o0; in vec2 fQ;
-vec4 ps_out(VF i) { ivec3 p = ivec3(ivec2(i.pos.xy / K), 0); vec3 c = vec3(.0784, .0863, .1216); if (PicOn > 1.5) c = mix(c * 0, texelFetch(T1, clamp(ivec2((i.pos.xy * PicScale + PicOff) * vec2(textureSize(T1, 0))), ivec2(0), textureSize(T1, 0) - 1), 0).rgb, PicDim); else if (PicOn > .5) c = textureLod(T1, i.pos.xy * PicScale + PicOff, 0.).rgb * PicDim; else if (PicOn > -.5) c = texelFetch(T0, p.xy, 0).rgb; vec4 u = texelFetch(T2, ivec2(i.pos.xy), 0); return vec4(c * (1. - u.a) + u.rgb, 1.); }
+vec4 ps_out(VF i) { ivec3 p = ivec3(ivec2(i.pos.xy / K), 0); vec3 c = vec3(.0784, .0863, .1216); if (PicOn > 1.5) c = mix(c * 0, texelFetch(T1, clamp(ivec2((i.pos.xy * PicScale + PicOff) * vec2(textureSize(T1, 0))), ivec2(0), textureSize(T1, 0) - 1), 0).rgb, PicDim); else if (PicOn > .5) c = textureLod(T1, i.pos.xy * PicScale + PicOff, 0.).rgb * PicDim; else if (PicOn > -.5) { c = texelFetch(T0, p.xy, 0).rgb; if (Crew.x > 0.) { vec4 h = textureLod(T3, i.pos.xy * Crew, 0.); c = c * (1. - h.a) + h.rgb; } } vec4 u = texelFetch(T2, ivec2(i.pos.xy), 0); return vec4(c * (1. - u.a) + u.rgb, 1.); }
 void main() { VF i; i.q = fQ; i.pos = gl_FragCoord; o0 = ps_out(i); }
 #endif

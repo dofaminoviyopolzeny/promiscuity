@@ -10,16 +10,16 @@ struct Frame { sh_vp: M4, zen: V3, time: f32, mid: V3, build: f32, hor: V3, glow
 pub const MAX: Quality = Quality { ss: 2, shadow: 4096, reflect: true, steps: 56, slice: 0, lod: 0.0 };
 pub const LAP: Quality = Quality { ss: 1, shadow: 2048, reflect: false, steps: 26, slice: 90000, lod: 80.0 };
 type Depth = (Srv, Dsv);
-struct Targets { w: u32, h: u32, c: Tex, n: Tex, d: Depth, i: Tex, rc: Tex, rd: Depth, ri: Tex, b: [[Tex; 2]; 2], y: Tex, post: Tex }
+struct Targets { w: u32, h: u32, c: Tex, n: Tex, d: Depth, i: Tex, rc: Tex, rd: Depth, ri: Tex, b: [[Tex; 2]; 2], y: Tex, post: Tex, crew: (Tex, Depth) }
 struct Scout { view: View, hx: f32, t: Tex, d: Depth, main: Seen, mir: Option<Seen>, jobs: Vec<(bool, Option<[f32; 2]>)>, a: f32, e: f32, next: f32, late: u32, turn: u32 }
 struct Job { vp: M4, key: [i32; 6], first: bool, r: [Vec<(u32, u32)>; 2] }
 struct Chunk { at: usize, lo: V3, hi: V3, k: f32 }
 struct FarC { d: [u32; 7], lo: V3, hi: V3 }
-struct Shaders { geo: Vs, list: Vs, far: Vs, water: Vs, sea: Vs, full: Vs, sky: Vs, cube: Vs, pgeo: Ps, pcut: Ps, pfar: Ps, shade: Ps, pwater: Ps, psky: Ps, pcube: Ps, bright: Ps, blur: Ps, rays: Ps, post: Ps, mark: Cs, pack: Cs }
+struct Shaders { geo: Vs, list: Vs, far: Vs, water: Vs, sea: Vs, full: Vs, sky: Vs, cube: Vs, doll: Vs, pgeo: Ps, pcut: Ps, pfar: Ps, shade: Ps, pwater: Ps, psky: Ps, pcube: Ps, pdoll: Ps, bright: Ps, blur: Ps, rays: Ps, post: Ps, mark: Cs, pack: Cs }
 pub struct Hit { pub p: V3, pub t: f32, pub col: V3, pub mat: u32 }
 
 pub struct Render {
-    pub world: World, pub q: Quality, pub list: bool, pub on_list: bool, pub stat: (u32, u32), s: Shaders, cb: [Buf; 3], idx: Buf, base: Buf, base_n: std::cell::Cell<u32>, il: [Il; 2], cubes: Buf, noise: Srv, skins: Option<Srv>, dressed: u32, sam: [Option<Sam>; 5], rs: [Rs; 4], ds: [Ds; 2],
+    pub world: World, pub q: Quality, pub list: bool, pub on_list: bool, pub stat: (u32, u32), s: Shaders, cb: [Buf; 3], idx: Buf, base: Buf, base_n: std::cell::Cell<u32>, il: [Il; 2], cubes: Buf, faces: Buf, crowded: bool, noise: Srv, skins: Option<Srv>, dressed: u32, sam: [Option<Sam>; 5], rs: [Rs; 4], ds: [Ds; 2],
     t: Option<Targets>, sh: Vec<Depth>, sh_vp: M4, sh_key: [i32; 6], sh_dirty: bool, sh_skip: u32, job: Option<Job>, scout: Option<Scout>, chunks: Vec<Chunk>, farc: Vec<FarC>, end: usize, rest: bool,
 }
 fn noise() -> Vec<u8> {
@@ -30,22 +30,25 @@ fn noise() -> Vec<u8> {
 }
 impl Render {
     pub fn new(g: &Gfx, world: World, q: Quality) -> Gr<Render> { {
-        let s = Shaders { geo: g.vs(cso!("vs_geo"))?, list: g.vs(cso!("vs_list"))?, far: g.vs(cso!("vs_far"))?, water: g.vs(cso!("vs_water"))?, sea: g.vs(cso!("vs_sea"))?, full: g.vs(cso!("vs_full"))?, sky: g.vs(cso!("vs_sky"))?, cube: g.vs(cso!("vs_cube"))?, pgeo: g.ps(cso!("ps_geo"))?, pcut: g.ps(cso!("ps_cut"))?, pfar: g.ps(cso!("ps_far"))?, shade: g.ps(cso!("ps_shade"))?, pwater: g.ps(cso!("ps_water"))?, psky: g.ps(cso!("ps_sky"))?, pcube: g.ps(cso!("ps_cube"))?, bright: g.ps(cso!("ps_bright"))?, blur: g.ps(cso!("ps_blur"))?, rays: g.ps(cso!("ps_rays"))?, post: g.ps(cso!("ps_post"))?, mark: g.cs(cso!("cs_mark"))?, pack: g.cs(cso!("cs_pack"))? };
+        let s = Shaders { geo: g.vs(cso!("vs_geo"))?, list: g.vs(cso!("vs_list"))?, far: g.vs(cso!("vs_far"))?, water: g.vs(cso!("vs_water"))?, sea: g.vs(cso!("vs_sea"))?, full: g.vs(cso!("vs_full"))?, sky: g.vs(cso!("vs_sky"))?, cube: g.vs(cso!("vs_cube"))?, doll: g.vs(cso!("vs_doll"))?, pgeo: g.ps(cso!("ps_geo"))?, pcut: g.ps(cso!("ps_cut"))?, pfar: g.ps(cso!("ps_far"))?, shade: g.ps(cso!("ps_shade"))?, pwater: g.ps(cso!("ps_water"))?, psky: g.ps(cso!("ps_sky"))?, pcube: g.ps(cso!("ps_cube"))?, pdoll: g.ps(cso!("ps_doll"))?, bright: g.ps(cso!("ps_bright"))?, blur: g.ps(cso!("ps_blur"))?, rays: g.ps(cso!("ps_rays"))?, post: g.ps(cso!("ps_post"))?, mark: g.cs(cso!("cs_mark"))?, pack: g.cs(cso!("cs_pack"))? };
         // общие индексы: две треугольные половинки на грань, вершин как таковых нет
         let ix: Vec<u16> = (0..BATCH as u16).flat_map(|i| { let v = i * 4; [v, v + 1, v + 2, v + 2, v + 1, v + 3] }).collect(); let idx = g.index(&ix)?;
         let sam = [Some(g.sampler(Pick::Blocks)?), Some(g.sampler(Pick::Shade)?), Some(g.sampler(Pick::Smooth)?), Some(g.sampler(Pick::Repeat)?), Some(g.sampler(Pick::Sharp)?)];
         let m = &world.m; let chunks = (0..m.ncx * m.ncz).filter(|c| m.gr[c * 13 + 13] > m.gr[c * 13]).map(|c| { let (x, z) = ((c % m.ncx) as f32 * m.ch - m.size[0] / 2.0, (c / m.ncx) as f32 * m.ch - m.size[1] / 2.0); Chunk { at: c * 13, lo: [x - 1.0, m.yb[c][0], z - 1.0], hi: [x + m.ch + 1.0, m.yb[c][1], z + m.ch + 1.0], k: 0.0 } }).collect();
         let farc = m.far.iter().map(|f| FarC { d: std::array::from_fn(|i| f[i] as u32), lo: [f[7], f[8], f[9]], hi: [f[10], f[11], f[12]] }).collect(); let end = m.ncx * m.ncz * 13; let noise = g.tex(128, 128, R8, false, Some((&noise(), 128)))?.srv.unwrap();
-        let mut r = Render { q, list: true, on_list: false, stat: (0, 0), s, cb: [g.cb::<Frame>()?, g.cb::<Pass>()?, g.cb::<Post>()?], idx, base: g.stream(65536)?, base_n: 0.into(), il: [g.il_base()?, g.il_cube()?], cubes: g.stream(2600 * 48)?, noise, skins: None, dressed: 0, sam, rs: [g.raster(0, 0, 0.0)?, g.raster(1, 0, 0.0)?, g.raster(2, 0, 0.0)?, g.raster(1, 3, 1.6)?], ds: [g.deep(false)?, g.deep(true)?], t: None, sh: vec![], sh_vp: [0.0; 16], sh_key: [0; 6], sh_dirty: true, sh_skip: 0, job: None, scout: None, chunks, farc, end, rest: false, world };
+        let mut r = Render { q, list: true, on_list: false, stat: (0, 0), s, cb: [g.cb::<Frame>()?, g.cb::<Pass>()?, g.cb::<Post>()?], idx, base: g.stream(65536)?, base_n: 0.into(), il: [g.il_base()?, g.il_cube()?], cubes: g.stream(2600 * 48)?, faces: g.stream(crate::doll::MOST * 48)?, crowded: false, noise, skins: None, dressed: 0, sam, rs: [g.raster(0, 0, 0.0)?, g.raster(1, 0, 0.0)?, g.raster(2, 0, 0.0)?, g.raster(1, 3, 1.6)?], ds: [g.deep(false)?, g.deep(true)?], t: None, sh: vec![], sh_vp: [0.0; 16], sh_key: [0; 6], sh_dirty: true, sh_skip: 0, job: None, scout: None, chunks, farc, end, rest: false, world };
         r.quality(g, q)?; Ok(r)
     } }
     pub fn quality(&mut self, g: &Gfx, q: Quality) -> Gr<()> { if q != self.q || self.sh.is_empty() { self.q = q; self.sh.clear(); for _ in 0..if q.slice > 0 { 2 } else { 1 } { self.sh.push(g.depth(q.shadow, q.shadow, true)?); } self.sh_dirty = true; self.job = None; self.t = None; self.scout = None; } Ok(()) }
-    fn targets(&mut self, g: &Gfx, w: u32, h: u32) -> Gr<()> {
-        if self.t.as_ref().is_some_and(|t| t.w == w && t.h == h) { return Ok(()); } self.t = None; self.scout = None; let s = self.q.ss; let hdr = HDR; let (rw, rh) = if self.q.reflect { (w, h) } else { (8, 8) };
+    fn targets(&mut self, g: &Gfx, w: u32, h: u32, k: u32) -> Gr<()> {
+        // кенты в точках окна, а где видеокарта тянет, вдвое мельче: края тогда ровные
+        let k = if self.q.ss > 1 && w * h * k * k < 3_000_000 { k * 2 } else { k }; if self.t.as_ref().is_some_and(|t| t.w == w && t.h == h && t.crew.0.w == w * k) { return Ok(()); } self.t = None; self.scout = None; let s = self.q.ss; let hdr = HDR; let (rw, rh) = if self.q.reflect { (w, h) } else { (8, 8) };
         let b = |k: u32| -> Gr<[Tex; 2]> { let (x, y) = ((w / k).max(8), (h / k).max(8)); Ok([g.tex(x, y, hdr, true, None)?, g.tex(x, y, hdr, true, None)?]) };
-        self.t = Some(Targets { w, h, c: g.tex(w * s, h * s, hdr, true, None)?, n: g.tex(w * s, h * s, RGBA8, true, None)?, d: g.depth(w * s, h * s, false)?, i: g.tex(w * s, h * s, R32U, true, None)?, rc: g.tex(rw, rh, hdr, true, None)?, rd: g.depth(rw, rh, false)?, ri: g.tex(rw, rh, R32U, true, None)?, b: [b(2)?, b(5)?], y: g.tex((w / 2).max(8), (h / 2).max(8), R8, true, None)?, post: g.tex(w, h, BGRA8, true, None)? }); Ok(())
+        self.t = Some(Targets { w, h, c: g.tex(w * s, h * s, hdr, true, None)?, n: g.tex(w * s, h * s, RGBA8, true, None)?, d: g.depth(w * s, h * s, false)?, i: g.tex(w * s, h * s, R32U, true, None)?, rc: g.tex(rw, rh, hdr, true, None)?, rd: g.depth(rw, rh, false)?, ri: g.tex(rw, rh, R32U, true, None)?, b: [b(2)?, b(5)?], y: g.tex((w / 2).max(8), (h / 2).max(8), R8, true, None)?, post: g.tex(w, h, BGRA8, true, None)?, crew: (g.tex(w * k, h * k, RGBA8, true, None)?, g.depth(w * k, h * k, false)?) }); Ok(())
     }
     pub fn image(&self) -> Option<&Tex> { self.t.as_ref().map(|t| &t.post) }
+    // слой с кентами, он ложится поверх мира. None: в кадре никого
+    pub fn crew(&self) -> Option<&Tex> { self.t.as_ref().filter(|_| self.crowded).map(|t| &t.crew.0) }
     fn cull(&self, m: &M4) -> [[f32; 4]; 6] { std::array::from_fn(|n| { let (i, s) = (n / 2, if n % 2 == 0 { 1.0 } else { -1.0 }); if n == 4 { return [m[2], m[6], m[10], m[14]]; } std::array::from_fn(|k| m[k * 4 + 3] + s * m[k * 4 + i]) }) }
     fn inside(p: &[[f32; 4]; 6], lo: &V3, hi: &V3) -> bool { p.iter().all(|p| (0..3).map(|i| p[i] * if p[i] > 0.0 { hi[i] } else { lo[i] }).sum::<f32>() + p[3] >= 0.0) }
     fn faces(lo: &V3, hi: &V3, d: usize, e: &V3) -> bool { match d { 0 => e[1] < hi[1], 1 => e[1] > lo[1], 2 => e[2] < hi[2], 3 => e[2] > lo[2], 4 => e[0] < hi[0], 5 => e[0] > lo[0], _ => true } }
@@ -106,7 +109,7 @@ impl Render {
         self.out(g, &[], None); if j.r[0].is_empty() && j.r[1].is_empty() { self.sh_vp = j.vp; self.sh_key = j.key; if !now { self.sh.reverse(); } } else { self.job = Some(j); }
     }
     pub fn frame(&mut self, g: &Gfx, sc: &mut Scene, dt: f32) -> Gr<()> { {
-        let (cam, l) = sc.step(dt, true); self.targets(g, sc.w, sc.h)?; if std::mem::take(&mut sc.cut) { self.sh_dirty = true; } let ss = self.q.ss; self.stat = (0, 0); let pk = sc.poked(); let anim = sc.build < 1.0 || pk; let m = &self.world.m; let (w2, d2, x) = (m.size[0] / 2.0, m.size[1] / 2.0, 8000.0);
+        let (cam, l) = sc.step(dt, true); self.targets(g, sc.w, sc.h, sc.zoom.max(1))?; if std::mem::take(&mut sc.cut) { self.sh_dirty = true; } let ss = self.q.ss; self.stat = (0, 0); let pk = sc.poked(); let anim = sc.build < 1.0 || pk; let m = &self.world.m; let (w2, d2, x) = (m.size[0] / 2.0, m.size[1] / 2.0, 8000.0);
         let mut f = Frame { sh_vp: self.sh_vp, zen: l.p.zen, time: sc.time, mid: l.p.mid, build: sc.build, hor: l.p.hor, glow_k: l.glow, glow: l.sun, lamp: l.p.lamp, disc: l.disc, snow: sc.snow, fog: [l.p.fog / 1000.0, 70.0], sh_texel: 1.0 / self.q.shadow as f32, bias: -0.6, sun: l.dir, star: l.p.star, sun_c: l.sun, anim: anim as i32, sky: l.p.sky, ring: pk as i32 as f32, gnd: l.p.gnd, cover: 0.62, moon: l.moon, moon_ph: sc.moon, o: m.lo, sun_vis: l.disc_vis, wave: [sc.view.focus[0], sc.view.focus[2], 300.0], flash: sc.flash, keep: cam.eye, ref_k: self.q.reflect as i32 as f32, poke: sc.pokes, poke_k: sc.poke_k, cl: l.p.cl, sea_y: SEA, cs: l.p.cs, far_base: self.far_base() as f32, cd: l.p.cd, veil: sc.veil, fw: cam.f, rt: cam.r, up: cam.u, tan: cam.tan, off: [-sc.shift[0], -sc.shift[1]],
             sea: [[-x, -x, 2.0 * x, x - d2], [-x, d2, 2.0 * x, x - d2], [-x, -d2, x - w2, 2.0 * d2], [w2, -d2, x - w2, 2.0 * d2]], ..Default::default() };
         let k = crate::skin::stamp(); if k != self.dressed { let (h, px) = crate::skin::sheet(); self.skins = g.tex(64, h, RGBA8, false, Some((&px, 256)))?.srv; self.dressed = k; }
@@ -126,7 +129,11 @@ impl Render {
         let (s, v) = (l.disc, &cam.vp); let row = |i: usize| v[i] * s[0] + v[4 + i] * s[1] + v[8 + i] * s[2]; let sw = row(3); let ray = if sw > 0.0 { l.disc_vis * l.glow } else { 0.0 };
         po = Post { bd: [0.0; 2], sun: [row(0) / sw * 0.5 + 0.5, row(1) / sw * 0.5 + 0.5], asp: sc.w as f32 / sc.h as f32, near: cam.near, far: cam.far, bloom: mix(0.35, 1.15, l.p.lamp), edge: 0.42, dim: sc.dim, levels: 34.0, ss: ss as f32, res: [sc.w as f32, sc.h as f32], foot: sc.foot, tint: [0.92, 0.95, 1.10], ray: scale(l.sun, ray * 0.30), ..Default::default() }; g.set(&self.cb[2], &po);
         self.srv(g, 14, Some(&t.d.0)); self.srv(g, 10, t.c.srv.as_ref()); if ray > 0.02 { self.srv(g, 15, None); self.view(g, t.y.w, t.y.h); self.out(g, &[t.y.rtv.clone()], None); self.full(g, &self.s.full, &self.s.rays); }
-        self.view(g, t.w, t.h); self.srv(g, 12, None); self.out(g, &[t.post.rtv.clone()], None); for (i, x) in [(11, &t.n), (12, &t.b[0][0]), (13, &t.b[1][0]), (15, &t.y)] { self.srv(g, i, x.srv.as_ref()); } self.full(g, &self.s.full, &self.s.post); self.out(g, &[], None); for i in 10..16 { self.srv(g, i, None); } self.t = Some(t); Ok(())
+        self.view(g, t.w, t.h); self.srv(g, 12, None); self.out(g, &[t.post.rtv.clone()], None); for (i, x) in [(11, &t.n), (12, &t.b[0][0]), (13, &t.b[1][0]), (15, &t.y)] { self.srv(g, i, x.srv.as_ref()); } self.full(g, &self.s.full, &self.s.post); self.out(g, &[], None);
+        let n = sc.faces.len().min(crate::doll::MOST); self.crowded = n > 0; if n > 0 {
+            let (c, d) = &t.crew; g.write(&self.faces, 0, bytes(&sc.faces[..n]), true); let k = (t.w * ss) as f32 / c.w as f32; g.set(&self.cb[1], &Pass { vp: cam.vp, eye: cam.eye, px: [k, k], ..Default::default() }); self.view(g, c.w, c.h); self.out(g, &[c.rtv.clone()], Some(&d.1)); g.wipe(c.rtv.as_ref().unwrap()); g.wipe_depth(&d.1); g.set_deep(&self.ds[1]); g.set_raster(&self.rs[0]);
+            self.shaders(g, &self.s.doll, &self.s.pdoll); g.feed(&self.il[1], None, &self.faces, 48); g.faces(n as u32); self.out(g, &[], None); g.set_deep(&self.ds[0]); }
+        for i in 10..16 { self.srv(g, i, None); } self.t = Some(t); Ok(())
     } }
     fn pass(&mut self, g: &Gfx, t: &Targets, cam: &Cam, mir: bool, list: Option<u8>, n: u32, building: bool) { {
         let (id, d, col) = if mir { (&t.ri, &t.rd, &t.rc) } else { (&t.i, &t.d, &t.c) }; let (w, h) = (id.w as f32, id.h as f32); let p = Pass { vp: if mir { cam.rp } else { cam.vp }, eye: if mir { cam.eye2 } else { cam.eye }, clip: if mir { SEA + 0.02 } else { -9999.0 }, px: [1.0 / w, 1.0 / h], ss: if mir { 1.0 } else { self.q.ss as f32 }, mir: if mir { -1.0 } else { 1.0 }, res: [w, h], steps: if mir { self.q.steps / 2 } else { self.q.steps }, bias: -0.6 };

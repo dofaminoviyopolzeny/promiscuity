@@ -6,7 +6,7 @@
 #[path = "../../app/src/skin.rs"] mod skin; #[path = "../../app/src/font.rs"] mod font; #[path = "../../app/src/img.rs"] mod img;
 mod base; mod hub; mod release;
 // общий код просит у лаунчера две мелочи, которых у панели нет
-mod scene { use crate::math::V3; #[derive(Clone)] pub struct Body { pub skin: [V3; 2], pub hair: [V3; 2], pub shirt: [V3; 2], pub legs: [V3; 2], pub cape: V3, pub pack: u8, pub face: [&'static [u8; 8]; 8], pub hat: bool, pub wear: Option<(usize, bool)> } }
+mod scene { #[derive(Clone, Copy)] pub struct Body { pub no: usize, pub slim: bool } }
 mod setup { pub fn place(_: &std::path::Path) -> Option<std::path::PathBuf> { None } }
 use cfg::Owner; use core::{game, pack::Prog}; use hub::{Hub, Site}; use release::{Done, Notes}; use ui::*; use win::*;
 use std::{path::PathBuf, sync::{atomic::Ordering::Relaxed, mpsc::{channel, Receiver, Sender}, Arc}, time::Instant};

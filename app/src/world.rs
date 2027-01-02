@@ -19,6 +19,14 @@ fn near(raw: &[u8], m: &Meta) -> (Vec<[u32; 4]>, Vec<[u32; 4]>) {
         q.push([x | z << 14, y | (b(6) | b(7) << 8) << 13, b(8) | b(9) << 5 | b(10) << 10 | b(11) << 15 | b(12) << 20, b(13) | b(14) << 8 | b(15) << 10 | b(16) << 16 | b(17) << 22]); }
     (q, k)
 }
+// трава и цветы между камерой и кентами закрывали бы их по пояс: в местах с лобби прячем кусты под землю. Косые грани лежат в группе 12 каждого куска
+fn mow(q: &mut [[u32; 4]], k: &[[u32; 4]], m: &Meta) {
+    let i8x = |x: u32| [0, 8, 16].map(|s| (x >> s) as u8 as i8 as f32 / 32.0);
+    for p in crate::places::PLACES.iter().filter(|p| p.lobby) { let e = crate::scene::at(p.eye);
+        for c in 0..m.ncx * m.ncz { let (cx, cz) = ((c % m.ncx) as f32 * m.ch - m.size[0] / 2.0, (c / m.ncx) as f32 * m.ch - m.size[1] / 2.0); if e[0] < cx - 20.0 || e[0] > cx + m.ch + 20.0 || e[2] < cz - 20.0 || e[2] > cz + m.ch + 20.0 { continue; }
+            for g in &mut q[m.gr[c * 13 + 12] as usize..m.gr[c * 13 + 13] as usize] { let s = k[(g[1] >> 13) as usize]; let (a, b) = (i8x(s[0]), i8x(s[1])); let (u, v) = (((g[3] >> 10 & 63) + 1) as f32, ((g[3] >> 16 & 63) + 1) as f32); let o = [(g[0] & 16383) as f32, (g[1] & 8191) as f32, (g[0] >> 14 & 16383) as f32]; let c: V3 = std::array::from_fn(|i| o[i] / 16.0 + m.lo[i] + a[i] * u + b[i] * v);
+                if p.spots.iter().any(|s| { let t = crate::scene::at([s[0], s[1], s[2]]); let (dx, dz) = (t[0] - e[0], t[2] - e[2]); let l = (dx * dx + dz * dz).sqrt(); let (x, z) = (c[0] - e[0], c[2] - e[2]); let along = ((x * dx + z * dz) / l).clamp(0.0, l + 0.3); (x - dx / l * along).hypot(z - dz / l * along) < 0.75 && c[1] > t[1] - 1.5 && c[1] < t[1] + 2.5 }) { g[1] &= !8191; } } } }
+}
 fn far(raw: &[u8]) -> Vec<[u32; 4]> {
     let n = raw.len() / 16; let (mut a, mut b, mut c) = (0u16, 0u16, 0u16);
     (0..n).map(|i| { let g = |k: usize| raw[k * n + i]; let h = |k: usize| u16::from_le_bytes([g(k), g(k + 1)]); a = a.wrapping_add(h(0)); b = b.wrapping_add(h(2)); c = c.wrapping_add(h(4)); [a as u32 | (b as u32) << 16, c as u32 | (h(6) as u32) << 16, u32::from_le_bytes([g(8), g(9), g(10), g(11)]), u32::from_le_bytes([g(12), g(13), g(14), g(15)])] }).collect()
@@ -37,7 +45,7 @@ fn atlas(g: &Gfx, m: &Meta) -> Gr<(Srv, Vec<V3>)> {
 pub fn load(g: &Gfx) -> Option<World> {
     let m = meta(); std::thread::scope(|sc| {
         let f = sc.spawn(|| { let d = far(&gunzip(include_bytes!("../data/far.vox"))?); g.quads(&d).ok() }); let a = sc.spawn(|| atlas(g, &m).ok());
-        let (q, kc) = near(&gunzip(include_bytes!("../data/world.vox"))?, &m); let qb = g.quads(&q).ok()?; drop(q); let k = g.quads(&kc).ok()?.1;
+        let (mut q, kc) = near(&gunzip(include_bytes!("../data/world.vox"))?, &m); mow(&mut q, &kc, &m); let qb = g.quads(&q).ok()?; drop(q); let k = g.quads(&kc).ok()?.1;
         let mut pal = vec![[0f32; 4]; 2048]; for i in 0..m.tint.len() / 3 { for j in 0..3 { pal[i][j] = (m.tint[i * 3 + j] as f32 / 255.0).powf(2.2); } pal[i][3] = m.tint[i * 3 + 2] as f32 / 255.0; } for i in 0..m.lamp.len() / 3 { for j in 0..3 { pal[1024 + i][j] = (m.lamp[i * 3 + j] as f32 / 255.0).powi(2); } }
         let pal = g.tex(1024, 2, RGBA32F, false, Some((bytes(&pal), 16384))).ok()?.srv?; let (tex, avg) = a.join().ok()??; let f = f.join().ok()??; Some((qb, k, kc, pal, tex, avg, f))
     }).map(|(q, k, kc, pal, tex, avg, f)| World { q, k, f, tex, pal, kc, avg, m })

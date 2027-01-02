@@ -10,7 +10,7 @@ cbuffer FrameCB : register(b0) {
 };
 cbuffer PassCB : register(b1) { float4x4 VP; float3 Eye; float Clip; float2 Px; float SS; float Mir; float2 Res; int Steps; float PBias; };
 cbuffer PostCB : register(b2) { float2 BD; float2 SunP; float Asp, Near, Far, Bloom; float Edge, Dim, Levels, PSS; float2 PRes; float2 Pad4; float4 Foot; float3 TintSh; float Pad5; float3 Ray; float Pad6; };
-cbuffer OutCB : register(b3) { float2 PicScale; float2 PicOff; float K; float PicOn; float PicDim; float UiOn; float2 OutPad; float2 PicTexel; };
+cbuffer OutCB : register(b3) { float2 PicScale; float2 PicOff; float K; float PicOn; float PicDim; float UiOn; float2 Crew; float2 PicTexel; };
 
 StructuredBuffer<uint4> Q : register(t0); StructuredBuffer<uint4> KS : register(t1); StructuredBuffer<uint4> FQ : register(t2);
 Texture2D<float4> Pal : register(t3); Texture2DArray Tex : register(t4); Texture2D<uint> Id : register(t5); Texture2D Sh : register(t6); Texture2D<float> Noise : register(t7); Texture2D Ref : register(t8); Texture2D Skin : register(t9);
@@ -167,26 +167,32 @@ O2 ps_sky(VF i) {
 }
 
 // ---------- кубики: дым, лепестки, снег, осколки, очки, кенты ----------
-struct VC { nointerpolation float3 n : N; nointerpolation float4 c : C; nointerpolation float e : E; float3 p : P; float2 t : T; float4 pos : SV_Position; };
+struct VC { nointerpolation float3 n : N; nointerpolation float4 c : C; nointerpolation float e : E; float3 p : P; float4 pos : SV_Position; };
 static const float3 FN[6] = { float3(1, 0, 0), float3(-1, 0, 0), float3(0, 1, 0), float3(0, -1, 0), float3(0, 0, 1), float3(0, 0, -1) };
-// часть тела в скине. c: угол развёртки и размеры (ширина + 16 * высота + 256 * глубина), m: 0 стоит, 1 летит лёжа, 2 рука вверх. Лицо смотрит в +z
-float2 wear(float3 l, float3 n, float3 c, float m) {
-  if (m > 1.5) { l.yz = -l.yz; n.yz = -n.yz; } else if (m > .5) { l = float3(l.x, l.z, -l.y); n = float3(n.x, n.z, -n.y); }
-  float3 s = fmod(floor(c.z / float3(1., 16., 256.) + .01), 16.), q = l * .499 + .5; float w = s.x, d = s.z; float2 t;
-  if (n.y > .5) t = float2(d + q.x * w, q.z * d); else if (n.y < -.5) t = float2(d + w + q.x * w, q.z * d); else { t.y = d + (1. - q.y) * s.y; t.x = n.z > .5 ? d + q.x * w : n.z < -.5 ? 2. * d + w + (1. - q.x) * w : n.x < -.5 ? q.z * d : d + w + (1. - q.z) * d; }
-  return c.xy + t;
-}
 VC vs_cube(uint v : SV_VertexID, float4 iP : A, float4 iC : B, float4 iS : D) {
   VC o; int f = v / 6, c = v % 6; float2 q = c == 0 ? float2(-1, -1) : c == 1 || c == 3 ? float2(1, -1) : c == 2 || c == 5 ? float2(-1, 1) : float2(1, 1); float3 n = FN[f], a = abs(n.y) > .5 ? float3(1, 0, 0) : float3(0, 1, 0), b = cross(n, a), l = n + a * q.x + b * q.y;
-  float s = sin(iS.w), k = cos(iS.w); l *= .5 * iS.xyz; float3 p = iP.xyz + float3(k * l.x + s * l.z, l.y, -s * l.x + k * l.z); o.n = float3(k * n.x + s * n.z, n.y, -s * n.x + k * n.z); o.c = iC; o.e = iP.w; o.p = p; o.pos = mul(VP, float4(p, 1.)); o.t = 0.; if (iC.w > 1.5) { o.t = wear(n + a * q.x + b * q.y, n, iC.xyz, iP.w); o.e = 0.; } return o;
+  float s = sin(iS.w), k = cos(iS.w); l *= .5 * iS.xyz; float3 p = iP.xyz + float3(k * l.x + s * l.z, l.y, -s * l.x + k * l.z); o.n = float3(k * n.x + s * n.z, n.y, -s * n.x + k * n.z); o.c = iC; o.e = iP.w; o.p = p; o.pos = mul(VP, float4(p, 1.)); return o;
 }
-O2 ps_cube(VC i) { O2 r; if (i.p.y < Clip) discard; if (i.c.a > 1.5) { float4 s = Skin.Load(int3(int2(i.t), 0)); if (s.a < .5) discard; i.c = float4(pow(max(s.rgb, .01), 2.2), i.c.a - 2.); } float b = bayer(floor(gl(i.pos) / SS)); if (i.c.a < .995 && i.c.a < b) discard; float3 n = normalize(i.n), a = i.c.rgb, c = a * (lerp(Gnd, Sky, n.y * .5 + .5) * .9 + SunC * max(dot(n, Sun), 0.) * .9) + a * i.e * 3.; r.c = float4(air(c, i.p, b - .5), 1.); r.n = float4(n * .5 + .5, i.e * .8); return r; }
+O2 ps_cube(VC i) { O2 r; if (i.p.y < Clip) discard; float b = bayer(floor(gl(i.pos) / SS)); if (i.c.a < .995 && i.c.a < b) discard; float3 n = normalize(i.n), a = i.c.rgb, c = a * (lerp(Gnd, Sky, n.y * .5 + .5) * .9 + SunC * max(dot(n, Sun), 0.) * .9) + a * i.e * 3.; r.c = float4(air(c, i.p, b - .5), 1.); r.n = float4(n * .5 + .5, i.e * .8); return r; }
 
 // ---------- свечение, лучи и сборка кадра ----------
 float4 ps_bright(VF i) : SV_Target { float3 c = 0; float w, h; T0.GetDimensions(w, h); float2 t = 1. / float2(w, h); [unroll] for (int y = 0; y < 2; y++) [unroll] for (int x = 0; x < 2; x++) { float2 q = uv(i.q) + (float2(x, y) - .5) * t * 2.; c += min(T0.SampleLevel(Lin, q, 0).rgb, 6.) * T1.SampleLevel(Pt, q, 0).a; } return float4(c * .25, 1.); }
 float4 ps_blur(VF i) : SV_Target { float w, h; T0.GetDimensions(w, h); float2 t = BD / float2(w, h), q = uv(i.q); float3 c = T0.SampleLevel(Lin, q, 0).rgb * .227; c += (T0.SampleLevel(Lin, q + t * 1.385, 0).rgb + T0.SampleLevel(Lin, q - t * 1.385, 0).rgb) * .316; c += (T0.SampleLevel(Lin, q + t * 3.231, 0).rgb + T0.SampleLevel(Lin, q - t * 3.231, 0).rgb) * .0703; return float4(c, 1.); }
 float ps_rays(VF i) : SV_Target { float s = 0., w, h; T0.GetDimensions(w, h); float j = bayer(floor(i.pos.xy)); [loop] for (int k = 0; k < 20; k++) { float2 q = lerp(i.q, SunP, (float(k) + j) / 20. * .94), e = abs(q - .5); if (max(e.x, e.y) > .5) s += .6; else s += step(.999999, TD.SampleLevel(Pt, uv(q), 0)); } s /= 20.; float r = length((i.q - SunP) * float2(Asp, 1.)); return s * s * exp(-r * 1.9); }
 float lin(float d) { float z = d * 2. - 1.; return 2. * Near * Far / (Far + Near - z * (Far - Near)); }
+// ---------- кенты: модель игрока из игры, в полном разрешении окна ----------
+struct VD { float4 pos : SV_Position; float2 t : TEXCOORD0; nointerpolation float4 c : TEXCOORD1; };
+// D.w это размер в скине и вид грани: 0 скин, 1 просто цвет, 2 тень под ногами, 3 ещё не собранная часть тела
+VD vs_doll(uint v : SV_VertexID, float4 iP : A, float4 iC : B, float4 iS : D) {
+  VD o; uint c = v < 3 ? v : v == 3 ? 2 : v == 4 ? 1 : 3; float i = float(c & 1), j = float(c >> 1); float3 p = iP.xyz + iC.xyz * i + iS.xyz * j * (i > .5 ? iS.w : 1.); float k = floor(iC.w / 4225.), r = iC.w - k * 4225.; float2 s = float2(fmod(r, 65.), floor(r / 65. + .001)) - 32.;
+  float3 n = normalize(cross(iS.xyz, iC.xyz)), f = normalize(float3(-Fw.x, 0., -Fw.z)), t = float3(f.z, 0., -f.x); float l = saturate(.46 + .42 * max(dot(n, f), 0.) + .54 * max(n.y, 0.) + .24 * max(-dot(n, t), 0.) + .08 * max(dot(n, t), 0.));
+  o.pos = mul(VP, float4(p, 1.)); o.t = k > .5 && k < 2.5 ? float2(i, j) * 2. - 1. : float2(fmod(iP.w, 128.), floor(iP.w / 128.)) + s * float2(i, j); o.c = k > .5 && k < 1.5 ? float4(floor(iP.w / 65536.), fmod(floor(iP.w / 256.), 256.), fmod(iP.w, 256.), 1.) : float4(l, l, l, k); return o;
+}
+float4 ps_doll(VD i) : SV_Target {
+  if (lin(TD.Load(int3(int2(i.pos.xy * Px), 0))) < lin(i.pos.z) - .16) discard; if (i.c.a > 1.5 && i.c.a < 2.5) { float a = saturate(1. - dot(i.t, i.t)); return float4(0., 0., 0., a * .5 * Dim); }
+  float day = 1. - Lamp; float3 tone = lerp(float3(.93, .84, .72), 1., day) * lerp(1., SunC / max(SunC.x, max(SunC.y, SunC.z)), .08 + .2 * day) * Dim; if (i.c.a > .5 && i.c.a < 1.5) return float4(i.c.rgb / 255. * Dim, 1.);
+  float4 s = Skin.Load(int3(int2(floor(i.t)), 0)); if (s.a < .5) discard; float a = i.c.a > 2.5 ? .28 : 1.; return float4(s.rgb * i.c.rgb * tone + Flash * .5, 1.) * a;
+}
 float dep(int2 p) { int s = int(PSS); p = clamp(p, 0, int2(PRes) - 1); float m = 1.; [loop] for (int y = 0; y < s; y++) [loop] for (int x = 0; x < s; x++) m = min(m, TD.Load(int3(p * s + int2(x, y), 0))); return lin(m); }
 float3 aces(float3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
 // T0 цвет, T1 нормали, T2 T3 свечение, T5 лучи. Здесь p сверху вниз, gp снизу вверх
@@ -203,4 +209,4 @@ float4 ps_post(VF i) : SV_Target {
   return float4(c, 1.);
 }
 // окно: снизу мир или своя картинка, сверху интерфейс, всё целыми крупными пикселями
-float4 ps_out(VF i) : SV_Target { int3 p = int3(int2(i.pos.xy / K), 0); float3 c = float3(.0784, .0863, .1216); [branch] if (PicOn > 1.5) c = lerp(c * 0, T1.SampleLevel(Pt, i.pos.xy * PicScale + PicOff, 0).rgb, PicDim); else if (PicOn > .5) c = T1.SampleLevel(Lin, i.pos.xy * PicScale + PicOff, 0).rgb * PicDim; else if (PicOn > -.5) c = T0.Load(p).rgb; float4 u = T2.Load(int3(int2(i.pos.xy), 0)); return float4(c * (1. - u.a) + u.rgb, 1.); }
+float4 ps_out(VF i) : SV_Target { int3 p = int3(int2(i.pos.xy / K), 0); float3 c = float3(.0784, .0863, .1216); [branch] if (PicOn > 1.5) c = lerp(c * 0, T1.SampleLevel(Pt, i.pos.xy * PicScale + PicOff, 0).rgb, PicDim); else if (PicOn > .5) c = T1.SampleLevel(Lin, i.pos.xy * PicScale + PicOff, 0).rgb * PicDim; else if (PicOn > -.5) { c = T0.Load(p).rgb; if (Crew.x > 0.) { float4 h = T3.SampleLevel(Lin, i.pos.xy * Crew, 0); c = c * (1. - h.a) + h.rgb; } } float4 u = T2.Load(int3(int2(i.pos.xy), 0)); return float4(c * (1. - u.a) + u.rgb, 1.); }

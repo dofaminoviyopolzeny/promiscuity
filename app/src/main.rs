@@ -2,7 +2,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 // port: рисуем через OpenGL и окно winit. Так всегда на Mac, а на Windows только для проверки, с --features portable
 #[cfg_attr(port, path = "gl.rs")] mod gfx; #[cfg_attr(port, path = "port_win.rs")] mod win; #[cfg_attr(not(windows), path = "os_mac.rs")] mod os;
-#[cfg_attr(not(windows), path = "setup_mac.rs")] mod setup; mod mac; mod ver; mod img; mod skin; mod math; mod places; mod render; mod scene; mod world; mod ui; mod core; mod flight; mod font; mod sound; mod own; mod cfg; mod app; mod view; mod shots; mod signs;
+#[cfg_attr(not(windows), path = "setup_mac.rs")] mod setup; mod mac; mod ver; mod img; mod skin; mod math; mod places; mod render; mod scene; mod world; mod doll; mod emote; mod ring; mod ui; mod core; mod flight; mod font; mod sound; mod own; mod cfg; mod app; mod view; mod shots; mod signs;
 use std::time::Instant;
 use os::{cpu, mem};
 fn main() {
